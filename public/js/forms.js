@@ -18,8 +18,7 @@ export function nguoiThaoTacHtml(r) {
 }
 
 let soForm = 0;
-// Chỉ nhớ loại phiếu và số phiếu vừa ghi. KHÔNG nhớ nhà cung cấp / công trình: mỗi phiếu mới phải tự chọn để không ghi nhầm
-let lastUsed = { ngay: '', soPhieu: '', loai: 'chi', loaiSo: 'chi' };
+// Không nhớ gì của phiếu vừa ghi (loại, số phiếu, ngày, nhà cung cấp, công trình): mỗi phiếu mới phải tự chọn để không ghi nhầm
 
 /* Phiếu nhiều dòng: phần chung (ngày, số phiếu, đối tượng, người nhận, ghi chú) + bảng các dòng, mỗi dòng có nội dung, công trình, mã vật tư, số tiền riêng.
    Mỗi dòng là một dòng sổ thu chi (cùng số phiếu) nên công nợ NCC tách đúng theo công trình. Dòng đầu tiên giữ thuộc tính name (noiDung, maDuAn, maVT, chi, thu)
@@ -98,11 +97,11 @@ function mountEntryForm(root, entry, opts, pageKey) {
   if (opts.duplicate) { e.id = undefined; }
   const coThu = dongCu.length ? dongCu.some((x) => x.thu > 0) : e.thu > 0;
   const coChi = dongCu.length ? dongCu.some((x) => x.chi > 0) : e.chi > 0;
-  let loai = coThu && coChi ? 'ca-hai' : coThu ? 'thu' : (entry && entry.id) ? 'chi' : (opts.loai || lastUsed.loai || 'chi');
+  let loai = coThu && coChi ? 'ca-hai' : coThu ? 'thu' : (entry && entry.id) ? 'chi' : (opts.loai || 'chi');
   const dongDau = dongCu.length ? dongCu : [e];
   // số phiếu chi đang theo mẫu Ủy nhiệm chi (chuyển khoản) hay Phiếu chi; phiếu mới tự đánh số theo trang Đánh số chứng từ
   const tienToUnc = KT.keyOf(KT.danhSoCfg(S.all, 'unc').tienTo);
-  const loaiSo0 = e.soPhieu ? (tienToUnc && KT.keyOf(e.soPhieu).startsWith(tienToUnc) ? 'unc' : 'chi') : (lastUsed.loaiSo || 'chi');
+  const loaiSo0 = e.soPhieu ? (tienToUnc && KT.keyOf(e.soPhieu).startsWith(tienToUnc) ? 'unc' : 'chi') : 'chi';
 
   const body =
     '<form id="entry-form" class="grid grid-cols-2 gap-x-5 gap-y-4 max-sm:grid-cols-1" novalidate autocomplete="off">' +
@@ -154,7 +153,7 @@ function mountEntryForm(root, entry, opts, pageKey) {
     '<span class="flex-1"></span>' +
     '<button type="button" class="btn btn-ghost" data-act="cancel">Hủy</button>' +
     (canDraft ? '<button type="button" class="btn btn-secondary" data-act="save-draft" title="Lưu lại để làm tiếp; dòng Nháp chưa tính vào tồn quỹ, báo cáo, công nợ">' + icon('draft') + 'Lưu nháp</button>' : '') +
-    (isEdit ? '' : '<button type="button" class="btn btn-secondary" data-act="save-next" title="Ghi sổ rồi giữ lại ngày, nhà cung cấp để ghi phiếu tiếp theo; số phiếu tự đánh thì sang số kế tiếp, số gõ tay thì giữ nguyên (Ctrl Shift Enter)">Ghi sổ và ghi tiếp<kbd>Ctrl Shift Enter</kbd></button>') +
+    (isEdit ? '' : '<button type="button" class="btn btn-secondary" data-act="save-next" title="Ghi sổ rồi mở một phiếu mới trống (ngày hôm nay, số phiếu kế tiếp; không giữ nhà cung cấp, công trình của phiếu vừa ghi) (Ctrl Shift Enter)">Ghi sổ và ghi tiếp<kbd>Ctrl Shift Enter</kbd></button>') +
     (lockedRec ? '' : '<button type="button" class="btn btn-primary" data-act="save" title="Ctrl + Enter">' + icon(isEdit && !isDraftRec ? 'save' : 'check') + (isEdit && !isDraftRec ? 'Lưu thay đổi' : 'Ghi sổ') + '<kbd>Ctrl Enter</kbd></button>');
 
   const title = isDraftRec ? 'Sửa dòng nháp (chưa ghi sổ)' : dongPhieu ? 'Sửa phiếu ' + e.soPhieu + ' (' + dongPhieu.length + ' dòng)' : isEdit ? 'Sửa dòng sổ thu chi' : opts.duplicate ? 'Nhân bản dòng sổ thu chi' : 'Ghi thu / chi';
@@ -346,7 +345,7 @@ function mountEntryForm(root, entry, opts, pageKey) {
       const so = get('soPhieu').value.trim();
       h.className = 'hint';
       if (!so) {
-        h.innerHTML = lastUsed.soPhieu && !isEdit ? 'Phiếu vừa nhập: <a href="#" data-act="so-truoc">' + esc(lastUsed.soPhieu) + '</a>' : '';
+        h.textContent = '';
         return;
       }
       const t = KT.voucherType(so);
@@ -378,11 +377,6 @@ function mountEntryForm(root, entry, opts, pageKey) {
       } else if (act === 'so-moi') {
         soTuDong = true;
         tuDanhSo();
-      } else if (act === 'so-truoc') {
-        ev.preventDefault();
-        get('soPhieu').value = lastUsed.soPhieu;
-        soTuDong = false;
-        updateSoHint();
       } else if (act === 'them-dong') {
         themDong();
       } else if (act === 'bo-dong' && tr) {
@@ -520,26 +514,15 @@ function mountEntryForm(root, entry, opts, pageKey) {
             if (box) { box.outerHTML = pendingBlock(choKey, 'Ghi sổ (hoặc Lưu nháp)'); bindPending(el); }
           }
         }
-        lastUsed = { ngay: chung.ngay, soPhieu: chung.soPhieu, loai, loaiSo: get('loaiSo').value };
         const tongTien = lines.reduce((s, x) => s + (x.chi || x.thu), 0);
         toast(asDraft ? 'Đã lưu nháp (chưa ghi sổ, chưa tính vào tồn quỹ)' : isDraftRec ? 'Đã ghi sổ dòng nháp' : isEdit ? 'Đã lưu thay đổi' :
           lines.length > 1 ? 'Đã ghi sổ phiếu ' + lines.length + ' dòng, tổng ' + money(tongTien) + ' đ' :
           'Đã ghi sổ ' + (lines[0].chi ? 'khoản chi ' + money(lines[0].chi) : 'khoản thu ' + money(lines[0].thu)) + ' đ');
         if (next) {
-          // giữ ngày, số phiếu, nhà cung cấp; bỏ các dòng thừa, xóa nội dung dòng đầu
-          rows().slice(1).forEach((tr) => { rowState.delete(tr); tr.remove(); });
-          const tr0 = rows()[0];
-          ['noiDung', 'chi', 'thu', 'maVT'].forEach((k) => { cell(tr0, k).value = ''; });
-          cell(tr0, 'chi').dispatchEvent(new Event('input'));
-          cell(tr0, 'thu').dispatchEvent(new Event('input'));
-          vtHint(tr0);
-          ['nguoiNhan', 'ghiChu'].forEach((n) => { get(n).value = ''; });
-          danhSo();
-          tuDanhSo(); // số đang tự đánh thì sang số kế tiếp cho phiếu sau; số gõ tay thì giữ để ghi thêm dòng vào cùng phiếu
-          updateSoHint();
-          nccHint();
-          tong();
-          cell(tr0, 'noiDung').focus();
+          // phiếu tiếp theo là phiếu mới tinh như mở trang lần đầu: ngày hôm nay, số mới, loại Chi tiền,
+          // NCC / công trình / dòng đều trống — không giữ gì của phiếu vừa ghi để tránh ghi nhầm
+          clearPending(choKey);
+          openEntryForm(null, {});
         } else {
           m.close();
         }

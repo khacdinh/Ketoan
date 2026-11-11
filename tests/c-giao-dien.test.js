@@ -100,15 +100,26 @@ test('UI3 form nhập: F3, ngày (29/9, 290926, 29.9.26, ↑↓), tiền, số t
     await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
     const amounts = [['1.250.000', 1250000], ['50tr', 50000000], ['1,5tr', 1500000], ['300k', 300000], ['58000+11000', 69000]];
     for (let i = 0; i < amounts.length; i++) {
+      if (i > 0) { // "Ghi sổ và ghi tiếp" mở phiếu mới trống: không giữ ngày, số phiếu, công trình, NCC của phiếu trước
+        assert.equal(await dateVal.inputValue(), KT.todayISO(), 'phiếu tiếp theo: ngày về hôm nay');
+        assert.notEqual(await page.inputValue('#entry-form input[name=soPhieu]'), 'PC900/09', 'phiếu tiếp theo: không giữ số phiếu gõ tay');
+        assert.equal(await page.inputValue('#entry-form input[name=maDuAn]'), '', 'phiếu tiếp theo: công trình trống');
+        assert.equal(await page.inputValue('#entry-form input[name=maNCC]'), '', 'phiếu tiếp theo: NCC trống');
+        await setDate('14/09/2026');
+        await page.fill('#entry-form input[name=soPhieu]', 'PC900/09');
+        await page.fill('#entry-form input[name=maDuAn]', 'DANDC10');
+        await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
+      }
       await page.fill('#entry-form textarea[name=noiDung]', 'UI test ' + i);
       await chi.fill(amounts[i][0]);
       await page.click('[data-act=save-next]');
-      await page.waitForFunction(() => document.querySelector('#entry-form input[name=chi]') && document.querySelector('#entry-form input[name=chi]').value === '', null, { timeout: 5000 });
-      assert.equal(await dateVal.inputValue(), '2026-09-14', 'giữ ngày sau khi lưu tiếp');
-      assert.equal(await page.inputValue('#entry-form input[name=soPhieu]'), 'PC900/09', 'giữ số phiếu');
-      assert.equal(await page.inputValue('#entry-form input[name=maDuAn]'), 'DANDC10', 'giữ dự án');
-      assert.equal(await page.inputValue('#entry-form input[name=maNCC]'), 'NCC_DIENTHUY', 'giữ NCC');
+      await page.waitForFunction(() => document.querySelector('#entry-form input[name=chi]') && document.querySelector('#entry-form input[name=chi]').value === '' &&
+        document.querySelector('#entry-form input[name=maNCC]').value === '', null, { timeout: 5000 });
     }
+    await setDate('14/09/2026');
+    await page.fill('#entry-form input[name=soPhieu]', 'PC900/09');
+    await page.fill('#entry-form input[name=maDuAn]', 'DANDC10');
+    await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
     await page.fill('#entry-form textarea[name=noiDung]', 'UI test ctrl-enter');
     await chi.fill('2tr');
     await page.keyboard.press('Control+Enter');

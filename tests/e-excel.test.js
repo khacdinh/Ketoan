@@ -529,7 +529,7 @@ test('E8 sổ thu chi: xuất đầy đủ → nhập lại (thay thế / gộp)
     assert.equal(r.status, 200, r.body.toString().slice(0, 300));
     const db = await dst.db();
     const pick = (l, f) => l.map((x) => f.map((k) => x[k] == null ? '' : x[k]).join('|'));
-    assert.deepEqual(pick(db.entries, ['ngay', 'soPhieu', 'maDuAn', 'maNCC', 'noiDung', 'thu', 'chi', 'nguoiNhan', 'ghiChu']), pick(srcDb.entries.slice().sort((a, b) => (a.ngay < b.ngay ? -1 : a.ngay > b.ngay ? 1 : a.seq - b.seq)), ['ngay', 'soPhieu', 'maDuAn', 'maNCC', 'noiDung', 'thu', 'chi', 'nguoiNhan', 'ghiChu']));
+    assert.deepEqual(pick(db.entries, ['ngay', 'soPhieu', 'maDuAn', 'maNCC', 'noiDung', 'thu', 'chi', 'nguoiNhan', 'ghiChu']), pick(KT.buildLedger(srcDb), ['ngay', 'soPhieu', 'maDuAn', 'maNCC', 'noiDung', 'thu', 'chi', 'nguoiNhan', 'ghiChu']));
     assert.deepEqual(pick(db.projects, ['ma', 'ten', 'nganSach']).sort(), pick(srcDb.projects, ['ma', 'ten', 'nganSach']).sort(), 'danh mục dự án');
     assert.deepEqual(pick(db.suppliers, ['ma', 'ten']).sort(), pick(srcDb.suppliers, ['ma', 'ten']).sort(), 'danh mục NCC');
     const led = KT.filterLedger(KT.buildLedger(db), {}); const led0 = KT.filterLedger(KT.buildLedger(srcDb), {});

@@ -126,8 +126,14 @@
       const mul = /^t(ỷ|y)$/.test(suf) ? 1e9 : /^tr/.test(suf) ? 1e6 : 1e3;
       return String(Math.round(v * mul));
     });
-    // Bỏ dấu phân cách hàng nghìn (1.234.567 hoặc 1,234,567)
-    s = s.replace(/[.,](?=\d{3}(?!\d))/g, '');
+    // Bỏ dấu phân cách hàng nghìn (1.234.567 hoặc 1,234,567). Sửa dở một số đã tách nhóm (thêm/bớt chữ số:
+    // 10.000.0000, 1.250.00, 100.0000) thì nhóm không còn đủ 3 số — 2 dấu cùng loại trở lên, hoặc 1 dấu mà sau nó
+    // từ 3 chữ số trở lên, đều là dấu nghìn. 1 dấu + 1–2 chữ số (1.5, 100,00) hay lẫn dấu chấm/phẩy thì không đoán: báo lỗi.
+    s = s.replace(/\d+(?:[.,]\d+)+/g, function (tok) {
+      const seps = tok.replace(/\d/g, '');
+      if (/^(\.+|,+)$/.test(seps) && (seps.length >= 2 || /[.,]\d{3,}$/.test(tok))) return tok.replace(/[.,]/g, '');
+      return tok;
+    });
     if (!/^[\d+\-*/()]+$/.test(s)) return NaN;
     try {
       const v = evalExpr(s);
@@ -249,6 +255,10 @@
     const dbb = b.ngay || '9999-99-99';
     if (da < dbb) return -1;
     if (da > dbb) return 1;
+    // Trong cùng một ngày: dòng thu luôn nằm trên dòng chi (phiếu thu có thể nhập sau, tránh quỹ âm giữa ngày).
+    const ka = (a.thu || 0) > 0 || (a.chi || 0) <= 0 ? 0 : 1;
+    const kb = (b.thu || 0) > 0 || (b.chi || 0) <= 0 ? 0 : 1;
+    if (ka !== kb) return ka - kb;
     return (a.seq || 0) - (b.seq || 0);
   }
 
@@ -657,15 +667,35 @@
     return '';
   }
 
-  // Số lượng: nhận 2,5 / 2.5 / 1.000 (nghìn) / 10+5 / 3*2,5. Trả về số (tối đa 4 chữ số lẻ) hoặc NaN.
+  // Một số trong ô số lượng → dạng máy hiểu ('.' là dấu thập phân), null nếu mơ hồ.
+  // Cách hiển thị (fmtQty) là 1.000,5: dấu phẩy = thập phân, dấu chấm = nghìn.
+  function qtyToken(tok) {
+    const phay = tok.split(',').length - 1;
+    const cham = tok.split('.').length - 1;
+    if (phay > 1) return cham ? null : tok.replace(/,/g, '');          // 1,000,000 (kiểu Excel tiếng Anh)
+    if (phay === 1) {                                                   // 2,5 / 1.000,5 / 1.0000,5 (đang sửa)
+      if (cham && tok.indexOf('.') > tok.indexOf(',')) return null;     // 1,000.5: lẫn kiểu → không đoán
+      return tok.replace(/\./g, '').replace(',', '.');
+    }
+    if (cham > 1) return tok.replace(/\./g, '');                        // 1.000.000 / 10.000.0000 (đang sửa)
+    if (cham === 1) {
+      const sau = tok.length - tok.indexOf('.') - 1;
+      if (sau === 3) return tok.replace('.', '');                       // 1.000 = nghìn
+      if (sau <= 2) return tok;                                         // 2.5 / 1.25 = thập phân
+      return null;                                                      // 10.0000 / 1.2345: không rõ nghìn hay lẻ → báo lỗi
+    }
+    return tok;
+  }
+
+  // Số lượng: nhận 2,5 / 2.5 / 1.000 (nghìn) / 1.000,5 / 10+5 / 3*2,5. Trả về số (tối đa 4 chữ số lẻ) hoặc NaN.
   function parseQty(input) {
     if (input != null && typeof input !== 'string' && typeof input !== 'number') return NaN;
     if (typeof input === 'number') return isFinite(input) ? round4(input) : NaN;
     let s = String(input == null ? '' : input).trim().replace(/\s+/g, '').replace(/^=/, '');
     if (!s) return 0;
-    if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, '');
-    s = s.replace(/,/g, '.');
-    if (!/^[\d.+\-*/()]+$/.test(s)) return NaN;
+    let moHo = false;
+    s = s.replace(/\d+(?:[.,]\d+)+/g, function (tok) { const t = qtyToken(tok); if (t === null) moHo = true; return t || ''; });
+    if (moHo || !/^[\d.+\-*/()]+$/.test(s)) return NaN;
     try {
       const v = evalExpr(s);
       return isFinite(v) ? round4(v) : NaN;

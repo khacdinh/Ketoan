@@ -147,11 +147,11 @@ test('DS3 trang Đánh số chứng từ + Ghi thu / chi: bảng 5 loại có v�
     await page.fill('#entry-page [name=noiDung]', 'Chi lần 2');
     await page.fill('#entry-page [name=chi]', '300000');
     await page.click('#entry-page [data-act=save-next]');
-    await page.waitForFunction(() => document.querySelector('#entry-page [name=chi]').value === '', null, { timeout: 10000 });
-    assert.equal(await so(), 'C-100/' + MM, 'số gõ tay giữ để ghi thêm dòng vào cùng phiếu');
-    // Số mới → về tự đánh
+    // ghi tiếp = phiếu mới tinh: không giữ số gõ tay, tự đánh số kế tiếp sau số lớn nhất đã dùng
+    await page.waitForFunction((mm) => document.querySelector('#entry-page [name=soPhieu]').value === 'C-101/' + mm, MM, { timeout: 10000 });
+    assert.equal(await page.inputValue('#entry-page [name=chi]'), '');
     await page.click('#entry-page [data-act=so-moi]');
-    assert.equal(await so(), 'C-101/' + MM, 'số kế tiếp sau số lớn nhất đã dùng');
+    assert.equal(await so(), 'C-101/' + MM, 'Số mới vẫn là số kế tiếp sau số lớn nhất đã dùng');
     st = readStored(srv.dataDir);
     assert.equal(st.entries.find((e) => e.noiDung === 'Chi lần 2').soPhieu, 'C-100/' + MM);
     assert.deepEqual(errors.filter((e) => !/status of 400/.test(e)), [], 'chỉ có lỗi 400 cố ý (tiền tố PT cho phiếu chi)');
