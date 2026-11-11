@@ -42,6 +42,8 @@ const aliasImport = require('./lib/aliasImport');
 const createExtPayApi = require('./lib/extPayApi');
 const createSoDuDauApi = require('./lib/soDuDauApi');
 const createAuth = require('./lib/auth');
+const { createBanQuyen } = require('./lib/banQuyen');
+const createLogoApi = require('./lib/logoApi');
 const JSZip = require('jszip');
 const { dataSummary } = require('./lib/store');
 const { looksLikeSqlite } = require('./lib/db');
@@ -295,6 +297,8 @@ function checkDbShape(d) {
 // Đăng nhập và phân quyền (mặc định tắt). Người thao tác: tên người đăng nhập (nhật ký) và nhãn lưu vào nguoiTao / nguoiSua
 const auth = createAuth({ store, HttpError, str, readJson, sendJson });
 store.nguoiThaoTac = () => auth.nhanHienTai();
+// Key kích hoạt (lib/banQuyen.js): chỉ bắt buộc ở bản đóng gói exe hoặc khi đặt KETOAN_CAN_KICH_HOAT=1
+const banQuyen = createBanQuyen({ dataDir: DATA_DIR });
 const trace = createTrace({ store, HttpError, str, readJson, ok, sendJson, findCode, ai: (req) => auth.ai(req), nhanNguoi: (req) => auth.nhanNguoi(req) });
 const costApi = createCostApi({ store, HttpError, str, money, readJson, ok, sendJson, findCode, byId, idList, own, trace, assertNotMerged, assertActive,
   renameTargets: (loai, a, b) => mergeApi.renameTargets(loai, a, b) });
@@ -303,6 +307,7 @@ const extPayApi = createExtPayApi({ store, HttpError, str, money, readJson, ok, 
 const soDuDauApi = createSoDuDauApi({ store, HttpError, str, money, readJson, ok, findCode, byId, trace });
 const cashCountApi = createCashCountApi({ store, HttpError, str, money, readJson, ok, byId, trace });
 const attachApi = createAttachApi({ store, HttpError, str, sendJson, ok, readBody, trace, send });
+const logoApi = createLogoApi({ store, HttpError, readBody, ok, send, trace, macDinh: path.join(PUBLIC, 'img', 'logo-dien-thuy-hinh.png') });
 trace.hooks.afterPurge.push((item) => attachApi.retire(item.kind === 'attachments' ? item.records : (item.attachments || [])));
 
 // Dựng file Excel: dữ liệu nhỏ thì làm ngay; dữ liệu lớn thì giao cho luồng riêng để máy chủ không đứng hình
@@ -332,6 +337,18 @@ async function handleApi(req, res, url) {
   const now = new Date().toISOString();
 
   if (p === '/api/ping' && m === 'GET') return sendJson(res, 200, { app: APP_ID, version: VERSION });
+  /* ----- Bản quyền: xem trạng thái, nhập key kích hoạt (dùng được cả khi chưa kích hoạt / chưa đăng nhập) ----- */
+  if (p === '/api/ban-quyen' && m === 'GET') return sendJson(res, 200, Object.assign({ ok: true }, banQuyen.trangThai()));
+  if (p === '/api/ban-quyen/kich-hoat' && m === 'POST') {
+    // đã kích hoạt mà đăng nhập đang bật: chỉ Chủ được thay key (tránh người khác thay bằng key ngắn hạn / key gắn máy khác)
+    if (banQuyen.daKichHoat() && auth.dangBat() && !(req.nguoiDung && req.nguoiDung.vaiTro === 'chu')) throw new HttpError(403, 'Phần mềm đã kích hoạt. Chỉ tài khoản Chủ được thay key.');
+    const b = await readJson(req);
+    const kq = banQuyen.kichHoat(b.key);
+    if (!kq.hopLe) throw new HttpError(400, kq.loi || 'Key không hợp lệ');
+    console.log('  Đã kích hoạt bản quyền cho: ' + kq.ten + (kq.han ? ' (hạn ' + kq.han + ')' : ''));
+    return sendJson(res, 200, Object.assign({ ok: true }, banQuyen.trangThai()));
+  }
+  if (await logoApi.handle(req, res, url)) return; // logo đơn vị (đổi trong Cài đặt)
   if (await auth.handle(req, res, url)) return;
   if (p === '/api/db' && m === 'GET') return ok(res);
 
@@ -851,6 +868,10 @@ const server = http.createServer(async (req, res) => {
       const host = req.headers.host;
       if (host && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host)) throw new HttpError(403, 'Không được phép');
       // Đăng nhập bật: phiên, chống giả mạo yêu cầu, quyền theo lib/quyen.js (mặc định từ chối). Tắt: không làm gì.
+      // Chưa kích hoạt bản quyền: chỉ cho xem trạng thái / nhập key
+      if (!banQuyen.daKichHoat() && url.pathname !== '/api/ping' && !url.pathname.startsWith('/api/ban-quyen') && !(url.pathname === '/api/logo' && req.method === 'GET')) {
+        throw Object.assign(new HttpError(402, 'Phần mềm chưa được kích hoạt. Hãy nhập key kích hoạt.'), { code: 'CHUA_KICH_HOAT' });
+      }
       auth.xacThuc(req, url, res);
       await auth.als.run({ nguoiDung: req.nguoiDung || null }, () => handleApi(req, res, url));
     } else {

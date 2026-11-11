@@ -25,6 +25,7 @@ import { renderImportPage } from './views/settings.js';
 import { renderNumbering } from './views/numbering.js';
 import { renderDebtByProject } from './views/debt-project.js';
 import { A, napTrangThai, dangNhap, doiMatKhauBatBuoc, coQuyen, onAuthChange, khoaManHinh } from './auth.js';
+import { kiemBanQuyen } from './banquyen.js';
 
 const KT = window.KT;
 
@@ -195,8 +196,22 @@ function moMenuDayDu() {
 
 let lastRoute = null;
 
+// Logo đơn vị (Cài đặt → Logo): đổi ảnh đầu menu và biểu tượng tab khi settings.logoV đổi
+let logoDangHien = null;
+function capNhatLogo() {
+  const v = Number(S.db.settings && S.db.settings.logoV) || 0;
+  if (v === logoDangHien) return;
+  logoDangHien = v;
+  const src = '/api/logo?v=' + v;
+  const img = document.getElementById('brand-logo');
+  if (img) img.src = src;
+  const fav = document.getElementById('favicon');
+  if (fav) fav.href = src;
+}
+
 function render() {
   if (!S.db) return;
+  capNhatLogo();
   const k = current();
   apDungLienKet(k); // link có "?ct=…&ncc=…": đặt bộ lọc của màn hình trước khi vẽ
   const r = ROUTES[k];
@@ -309,6 +324,7 @@ async function boot() {
   renderShell();
   try {
     // Đăng nhập đang bật: đăng nhập (và đổi mật khẩu nếu bị bắt buộc) TRƯỚC khi tải dữ liệu. Đang tắt: như trước, không thêm bước nào.
+    await kiemBanQuyen(); // bản exe: chưa có key hợp lệ → màn hình kích hoạt (trước cả đăng nhập)
     await napTrangThai();
     if (A.bat && !A.nguoiDung) await dangNhap({});
     if (A.bat && A.nguoiDung && A.nguoiDung.phaiDoiMatKhau) await doiMatKhauBatBuoc();

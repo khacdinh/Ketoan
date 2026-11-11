@@ -216,7 +216,11 @@ export function onDatabase(fn) { onDb = fn; }
 // ngay trên màn hình đang dùng; xong thì gửi lại đúng yêu cầu vừa rồi (dữ liệu đang gõ trong hộp thoại không mất).
 let onAuth = null;
 export function onAuthNeeded(fn) { onAuth = fn; }
+// Bản quyền (banquyen.js gắn): trả lời 402 CHUA_KICH_HOAT (key hết hạn khi đang mở…) → hiện màn hình nhập key rồi gửi lại yêu cầu
+let onBanQuyen = null;
+export function onBanQuyenNeeded(fn) { onBanQuyen = fn; }
 async function canDangNhap(res, data, url) {
+  if (res.status === 402 && data && data.code === 'CHUA_KICH_HOAT') return !!onBanQuyen && onBanQuyen(data);
   if (!onAuth || /^\/api\/auth\//.test(url)) return false;
   if (res.status !== 401 && !(res.status === 403 && data && data.code === 'PHAI_DOI_MAT_KHAU')) return false;
   return onAuth(res.status, data);
@@ -243,7 +247,7 @@ export async function api(method, url, body, isRaw, extraHeaders, _lan) {
   baoPhien(res);
   let data;
   try { data = await res.json(); } catch (e) { throw new Error('Máy chủ trả về dữ liệu không hợp lệ (mã ' + res.status + ')'); }
-  if ((res.status === 401 || res.status === 403) && !_lan && await canDangNhap(res, data, url)) return api(method, url, body, isRaw, extraHeaders, 1);
+  if ((res.status === 401 || res.status === 403 || res.status === 402) && !_lan && await canDangNhap(res, data, url)) return api(method, url, body, isRaw, extraHeaders, 1);
   if (!res.ok || data.ok === false) throw Object.assign(new Error(data.error || 'Lỗi ' + res.status), { status: res.status, data });
   if (data.db && onDb) onDb(data.db);
   return data;

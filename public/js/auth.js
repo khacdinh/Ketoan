@@ -108,7 +108,7 @@ export function dangNhap(opts) {
     root.appendChild(wrap);
     const veDangNhap = (thongBao) => {
       wrap.innerHTML = '<form class="auth-card" id="dn-form" novalidate autocomplete="on">' +
-        '<div class="auth-brand"><span class="logo"><img src="img/logo-dien-thuy-hinh.png" alt=""></span><div><div class="text-[16px] font-bold">Kế Toán Công Trình</div><div class="text-[12.5px] text-ink-3">Phần mềm kế toán</div></div></div>' +
+        '<div class="auth-brand"><span class="logo"><img src="/api/logo" alt=""></span><div><div class="text-[16px] font-bold">Kế Toán Công Trình</div><div class="text-[12.5px] text-ink-3">Phần mềm kế toán</div></div></div>' +
         '<h1 id="dn-tieu-de">' + (opts.lai ? 'Phiên đăng nhập đã hết hạn' : 'Đăng nhập') + '</h1>' +
         (opts.lai ? '<p class="mt-1 text-[13.5px] text-ink-2">Dữ liệu bạn đang nhập vẫn còn nguyên. Đăng nhập lại để lưu tiếp.</p>' : '') +
         (thongBao ? '<p class="mt-2 rounded-md bg-pen-soft px-3 py-2 text-[13px] text-ink-2">' + esc(thongBao) + '</p>' : '') +

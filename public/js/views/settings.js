@@ -2,6 +2,21 @@
 import { $, esc, money, icon, duo, download, api, toast, showError, confirmDialog, openModal, freshRoot, busy, LS } from '../ui.js';
 import { S } from '../state.js';
 import { A, capNhat, hienMaDuPhong, goiAuth, oMatKhau, ganOMatKhau, coQuyen } from '../auth.js';
+import { BQ } from '../banquyen.js';
+
+// Bản quyền (chỉ ở bản đóng gói exe — khi chạy node server.js không bắt kích hoạt nên không hiện)
+function banQuyenSection() {
+  const t = BQ.tt;
+  if (!t || !t.canKichHoat || !t.hopLe) return '';
+  const ngay = (s) => s.split('-').reverse().join('/');
+  return '<section class="sheet" aria-labelledby="h-bq"><div class="sheet-head"><div><h2 id="h-bq" class="sheet-title">Bản quyền</h2>' +
+    '<p class="sheet-note">Phần mềm đã được kích hoạt.</p></div></div>' +
+    '<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-5 pb-5 text-[13.5px]">' +
+    '<dt class="text-ink-3">Cấp cho</dt><dd class="font-semibold">' + esc(t.ten) + '</dd>' +
+    '<dt class="text-ink-3">Hạn dùng</dt><dd>' + (t.han ? 'đến hết ngày ' + esc(ngay(t.han)) + ' (còn ' + t.conNgay + ' ngày)' : 'Không giới hạn') + '</dd>' +
+    '<dt class="text-ink-3">Mã máy</dt><dd class="font-mono">' + esc(t.maMay) + (t.may ? '' : ' <span class="text-ink-3">(key dùng được trên mọi máy)</span>') + '</dd>' +
+    '</dl></section>';
+}
 
 export function renderSettings(root) {
   root = freshRoot(root);
@@ -25,6 +40,17 @@ export function renderSettings(root) {
       : '<p class="col-span-2 text-[12.5px] text-ink-3 max-sm:col-span-1">' + icon('lock') + ' Chỉ tài khoản Chủ đổi được thông tin này.</p>') +
     '</form></section>' +
 
+    /* ---- Logo đơn vị ---- */
+    '<section class="sheet" aria-labelledby="h-logo"><div class="sheet-head"><div><h2 id="h-logo" class="sheet-title">Logo đơn vị</h2>' +
+    '<p class="sheet-note">Hiện ở đầu menu, màn hình đăng nhập và biểu tượng trên tab trình duyệt. Ảnh PNG, JPG hoặc WEBP, tối đa 2 MB; nên dùng ảnh vuông, nền trắng hoặc trong suốt.</p></div></div>' +
+    '<div class="flex flex-wrap items-center gap-4 px-5 pb-5">' +
+    '<span class="grid size-20 flex-none place-items-center border border-rule bg-white p-1"><img id="logo-xem" src="/api/logo?v=' + (Number(s.logoV) || 0) + '" alt="Logo đơn vị hiện tại" class="block h-full w-full object-contain"></span>' +
+    (coQuyen('cai-dat') ? '<div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" data-act="logo-chon">' + icon('upload') + 'Chọn ảnh logo…</button>' +
+      (s.logoRieng ? '<button type="button" class="btn btn-ghost" data-act="logo-bo">' + icon('refresh') + 'Dùng logo mặc định</button>' : '') + '</div>' +
+      '<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1" aria-label="Chọn ảnh logo">'
+      : '<p class="text-[12.5px] text-ink-3">' + icon('lock') + ' Chỉ tài khoản Chủ đổi được logo.</p>') +
+    '</div></section>' +
+
     /* ---- Xuất & sao lưu ---- */
     '<section class="sheet" aria-labelledby="h-xuat"><div class="sheet-head"><div><h2 id="h-xuat" class="sheet-title">Xuất Excel và sao lưu</h2>' +
     '<p class="sheet-note">Dữ liệu tự lưu vào thư mục <b class="font-medium text-ink-2">data</b> của phần mềm sau mỗi thao tác.</p></div></div>' +
@@ -45,6 +71,7 @@ export function renderSettings(root) {
     '<div id="bk-list" class="max-h-[360px] overflow-auto"><p class="px-5 pb-5 text-ink-3">Đang tải danh sách</p></div></section>') +
 
     authSection() +
+    banQuyenSection() +
 
     /* ---- Người đang dùng máy này (ghi vào nhật ký thay đổi) — khi đăng nhập bật thì nhật ký ghi theo tài khoản ---- */
     (A.bat ? '' : '<section class="sheet" aria-labelledby="h-nd"><div class="sheet-head"><div><h2 id="h-nd" class="sheet-title">Người đang dùng máy này</h2>' +
@@ -67,6 +94,23 @@ export function renderSettings(root) {
     const data = {};
     ['tenDonVi', 'diaChi', 'giamDoc', 'keToanTruong', 'thuQuy', 'nguoiLap', 'hinhThucMacDinh'].forEach((k) => { data[k] = fm.elements[k].value.trim(); });
     try { await api('PUT', '/api/settings', data); toast('Đã lưu thông tin in trên phiếu'); } catch (err) { showError(err); }
+  });
+
+  // ---- logo đơn vị ----
+  const logoFile = $('#logo-file', root);
+  if (logoFile) {
+    $('[data-act=logo-chon]', root).addEventListener('click', () => logoFile.click());
+    logoFile.addEventListener('change', async () => {
+      const f = logoFile.files[0];
+      logoFile.value = '';
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { toast('Ảnh lớn hơn 2 MB. Hãy chọn ảnh nhỏ hơn.', 'error'); return; }
+      try { await api('PUT', '/api/logo', await f.arrayBuffer(), true); toast('Đã đổi logo'); } catch (err) { showError(err); }
+    });
+  }
+  const logoBo = $('[data-act=logo-bo]', root);
+  if (logoBo) logoBo.addEventListener('click', async () => {
+    try { await api('DELETE', '/api/logo'); toast('Đã quay về logo mặc định'); } catch (err) { showError(err); }
   });
 
   bindAuthSection(root);

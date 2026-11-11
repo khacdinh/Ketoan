@@ -3,7 +3,14 @@
 param([Parameter(Mandatory = $true)][string]$Goc)
 $ErrorActionPreference = 'Stop'
 $goc = (Resolve-Path -LiteralPath $Goc).Path.TrimEnd('\')
-$bat = Join-Path $goc 'KhoiDong.bat'
+# Ba kiểu thư mục (scripts/dong-goi-exe.js): bản bàn giao portable (node\KeToanCongTrinh.exe chạy app\khoi-chay.js), bản exe SEA
+# (KeToanCongTrinh.exe), hoặc mã nguồn chạy bằng Node đã cài (KhoiDong.bat + public\img\bieu-tuong.ico)
+$thamSo = ''
+$nodePortable = Join-Path $goc 'node\KeToanCongTrinh.exe'
+$exe = Join-Path $goc 'KeToanCongTrinh.exe'
+if (Test-Path -LiteralPath $nodePortable) { $bat = $nodePortable; $thamSo = '"' + (Join-Path $goc 'app\khoi-chay.js') + '"'; $icoGoc = Join-Path $goc 'bieu-tuong.ico' }
+elseif (Test-Path -LiteralPath $exe) { $bat = $exe; $icoGoc = Join-Path $goc 'bieu-tuong.ico' }
+else { $bat = Join-Path $goc 'KhoiDong.bat'; $icoGoc = Join-Path $goc 'public\img\bieu-tuong.ico' }
 if (-not (Test-Path -LiteralPath $bat)) { throw "Không thấy $bat" }
 $desk = [Environment]::GetFolderPath('Desktop')
 $sh = New-Object -ComObject WScript.Shell
@@ -14,10 +21,11 @@ if (Test-Path -LiteralPath $cu) {
   if ($sh.CreateShortcut($cu).TargetPath -ieq $bat) { Remove-Item -LiteralPath $cu -Force }
 }
 
-$ico = Join-Path $goc 'public\img\bieu-tuong.ico'
+$ico = $icoGoc
 function Tao([string]$ten) {
   $lnk = $sh.CreateShortcut((Join-Path $desk ($ten + '.lnk')))
   $lnk.TargetPath = $bat
+  if ($thamSo) { $lnk.Arguments = $thamSo }
   $lnk.WorkingDirectory = $goc
   if (Test-Path -LiteralPath $ico) { $lnk.IconLocation = $ico + ',0' }
   else { $lnk.IconLocation = (Join-Path $env:SystemRoot 'System32\shell32.dll') + ',43' }

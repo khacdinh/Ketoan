@@ -13,7 +13,10 @@
     "build:assets": "node scripts/build-assets.js",
     "build:css": "tailwindcss -i src/styles/app.css -o public/css/app.css --minify",
     "watch:css": "tailwindcss -i src/styles/app.css -o public/css/app.css --watch",
-    "build": "npm run build:assets && npm run build:css"
+    "build": "npm run build:assets && npm run build:css",
+    "build:exe": "node scripts/dong-goi-exe.js",
+    "tao-key": "node scripts/tao-key.js",
+    "du-lieu-sach": "node scripts/tao-du-lieu-sach.js"
   },
   "dependencies": {
     "exceljs": "^4.4.0"

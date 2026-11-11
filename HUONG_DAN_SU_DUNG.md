@@ -30,6 +30,41 @@ Muốn có biểu tượng trên Desktop: bấm đúp **`TaoBieuTuongDesktop.bat
 > rồi mới dùng. Cửa sổ đen báo *“Đã chuyển dữ liệu sang SQLite”*; chi tiết đối chiếu ở `data\migrate-bao-cao.txt`.
 > File cũ được giữ lại (đổi tên thành `ketoan.json.da-chuyen-sqlite.bak`) và có thêm một bản trong `data\backups`. Xem mục 17.
 
+### 1a. Bản bàn giao (không cần cài Node.js) và kích hoạt
+
+Bản giao cho khách là thư mục **KeToanCongTrinh** (thường gửi dạng file .zip). Máy khách **không cần cài Node.js** và không cần Internet.
+
+1. Giải nén thư mục ra chỗ **ghi được**, ví dụ `D:\KeToanCongTrinh` hoặc trong Documents. **Không** để trong `C:\Program Files` (phần mềm không ghi được dữ liệu ở đó).
+2. Bấm đúp **`TaoBieuTuongDesktop.bat`** một lần để tạo biểu tượng **Kế Toán Công Trình** trên Desktop. Sau đó mở phần mềm bằng biểu tượng này (hoặc bấm đúp `KhoiDong.bat`).
+3. Lần đầu mở, phần mềm hiện màn hình **Kích hoạt phần mềm**:
+   - Nếu nhà cung cấp cấp key riêng cho máy này: bấm **Chép** cạnh ô *Mã máy* rồi gửi mã máy cho nhà cung cấp.
+   - Dán **key kích hoạt** nhận được (chuỗi bắt đầu bằng `KTCT1-`) vào ô *Key kích hoạt*, bấm **Kích hoạt**.
+4. Thông tin bản quyền (cấp cho ai, hạn dùng, mã máy) xem ở **Cài đặt → Bản quyền**. Key có hạn dùng thì phần mềm báo trước khi còn 15 ngày; hết hạn thì màn hình kích hoạt hiện lại, dữ liệu vẫn còn nguyên, nhập key mới là dùng tiếp.
+
+Trong thư mục bàn giao:
+
+| Thư mục / file | Là gì |
+|---|---|
+| `DuLieu\` | **Dữ liệu của bạn** (`ketoan.db`, sao lưu tự động, chứng từ đính kèm, key kích hoạt). Sao lưu thư mục này. Chép cả thư mục phần mềm sang máy mới là mang theo dữ liệu (key gắn máy cũ thì phải xin key cho máy mới). |
+| `node\`, `app\` | Phần chạy của phần mềm. Không sửa. |
+| `KhoiDong.bat`, `TaoBieuTuongDesktop.bat` | Mở phần mềm / tạo biểu tượng Desktop. |
+
+> Mã máy đổi khi cài lại Windows. Khi đó hãy xin key mới (dữ liệu trong `DuLieu` không ảnh hưởng).
+
+### 1b. Đổi logo đơn vị
+
+Logo xuất hiện ở ba chỗ: đầu menu bên trái, màn hình đăng nhập / kích hoạt, và biểu tượng trên tab trình duyệt.
+
+Cách đổi: vào **Cài đặt → Logo đơn vị**, bấm **Chọn ảnh logo…**, chọn ảnh PNG, JPG hoặc WEBP (tối đa 2 MB).
+- Nên dùng ảnh vuông, nền trắng hoặc trong suốt.
+- Logo đổi ngay sau khi chọn ảnh.
+- Muốn quay lại logo ban đầu: bấm **Dùng logo mặc định**.
+- Nếu đăng nhập đang bật, chỉ tài khoản Chủ đổi được logo.
+
+Ảnh logo được lưu ở `logo\` trong thư mục dữ liệu (`data` hoặc `DuLieu`). Bản sao lưu `.db` / `.zip` **không** có ảnh logo. Khi chuyển sang máy mới, chép cả thư mục dữ liệu, hoặc chọn lại logo.
+
+Biểu tượng của lối tắt trên Desktop không đổi theo logo này.
+
 ---
 
 ## 2. Khung màn hình và các màn hình (tương ứng với các sheet Excel)
@@ -480,6 +515,34 @@ Màn hình có hai tab: **Vật tư** và **Nhà / khu**. Nhóm chi phí và h�
   chứng từ đính kèm); phiên bản 4 chỉ đổi cách lưu, hình dạng dữ liệu giữ nguyên. Thiết kế chi tiết: `docs/THIET_KE_SQLITE.md`.
 - Cần Node.js ≥ 24.16.0 (dòng 24) hoặc ≥ 26.1.0: bản cũ hơn có lỗi cắt chữ tại ký tự NUL khi ghi vào SQLite.
 - Nhật ký thay đổi ở `data/nhat-ky.jsonl` (mỗi dòng một thao tác, chỉ ghi thêm), chứng từ ở `data/attachments/`.
+
+### Dành cho người bán / người bàn giao phần mềm
+
+Các lệnh chạy trong thư mục mã nguồn, trên máy có Node.js 26 cài từ nodejs.org.
+
+1. **Khóa ký key (làm một lần):** `node scripts/tao-key.js --khoi-tao`. Lệnh này tạo khóa bí mật ở `%USERPROFILE%\.ketoan-ban-quyen\khoa-bi-mat.pem` và ghi khóa công khai vào `lib/banQuyenKhoa.js`.
+   - **Sao lưu file khóa bí mật** ra USB hoặc két. Mất file này thì không cấp được key cho các bản đã bán.
+   - Không đưa file khóa bí mật vào git và không gửi cho khách.
+2. **Cấp key:** `node scripts/tao-key.js --ten "Tên khách" [--may XXXX-XXXX-XXXX-XXXX] [--han 2027-12-31]`.
+   - `--may` là mã máy khách gửi (đọc trên màn hình kích hoạt). Bỏ `--may` thì key dùng được trên máy nào cũng được.
+   - Bỏ `--han` thì key dùng vĩnh viễn.
+   - Mỗi key cấp ra được ghi vào `so-key-da-cap.csv`, nằm cạnh khóa bí mật.
+   - Kiểm một key: `node scripts/tao-key.js --kiem <key>`.
+3. **Dữ liệu sạch:** `node scripts/tao-du-lieu-sach.js --nguon data --dich <thư mục mới> [--giu cai-dat,nha,ct,ncc]`.
+   - Lệnh này luôn giữ vật tư, hạng mục, nhóm chi phí. Với `--giu`, mặc định chỉ giữ thêm cài đặt; bộ đếm số chứng từ được đặt lại.
+   - Lệnh bỏ toàn bộ giao dịch: sổ thu chi, chi phí, số dư đầu kỳ, trả ngoài quỹ, kiểm quỹ, khóa sổ, thùng rác, đính kèm, nhật ký, sao lưu, tài khoản.
+   - Thư mục nguồn chỉ được đọc, không bị sửa.
+4. **Đóng gói:** `npm run build:exe -- --du-lieu data` → `dist\KeToanCongTrinh\`. Thư mục này có Node.js đi kèm, `app\`, và `DuLieu\` là dữ liệu sạch. Nén zip rồi gửi khách.
+   - Có thể thêm `--giu ...` như ở bước 3.
+   - `--kieu sea` tạo **một file** `KeToanCongTrinh.exe`. Lưu ý:
+     - File exe kiểu này **chưa có chữ ký số**, nên Windows 11 bật *Smart App Control* sẽ chặn (máy phát triển hiện bị chặn).
+     - Chỉ dùng kiểu này khi đã có chứng chỉ ký mã và đã ký file bằng `signtool`.
+     - Bản mặc định (portable) dùng `node.exe` chính thức, có sẵn chữ ký số, nên không bị chặn.
+5. **Giới hạn bảo vệ:** phần mềm chạy offline trên máy khách, nên người rành kỹ thuật vẫn có thể:
+   - sửa mã trong `app\` (hoặc trong bản exe đã bung ra) để bỏ bước kiểm key;
+   - lùi đồng hồ máy để kéo dài hạn dùng.
+
+   Key ký số chỉ chặn được việc chép phần mềm hoặc tự tạo key. Nó không chống được người cố tình bẻ khóa.
 
 ---
 
