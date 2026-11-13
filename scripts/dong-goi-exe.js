@@ -117,6 +117,9 @@ function chepDiKem(ra, o, chayBang) {
     'if errorlevel 1 (', '  echo   Khong tao duoc bieu tuong. Ban co the bam dup truc tiep ' + chayBang + '.', ') else (',
     '  echo   Da tao bieu tuong "Ke Toan Cong Trinh" tren man hinh Desktop.', ')', 'pause']);
   fs.copyFileSync(path.join(ROOT, 'HUONG_DAN_SU_DUNG.md'), path.join(ra, 'HUONG_DAN_SU_DUNG.md'));
+  // sách hướng dẫn Excel có ảnh (tạo bằng scripts/huong-dan/tao-excel.js): có thì đưa vào gói
+  const hdExcel = path.join(ROOT, 'tai-lieu', 'HUONG_DAN_SU_DUNG.xlsx');
+  if (fs.existsSync(hdExcel)) fs.copyFileSync(hdExcel, path.join(ra, 'HUONG_DAN_SU_DUNG.xlsx'));
   if (o['du-lieu'] && o['du-lieu'] !== true) {
     const args = [path.join(ROOT, 'scripts', 'tao-du-lieu-sach.js'), '--nguon', path.resolve(o['du-lieu']), '--dich', path.join(ra, 'DuLieu')];
     if (o.giu && o.giu !== true) args.push('--giu', o.giu);
