@@ -292,7 +292,7 @@ function moDvt(btn) {
   const pop = document.createElement('div');
   pop.id = 'dvt-pop';
   pop.className = 'menu !min-w-[200px] p-2';
-  pop.innerHTML = '<div class="px-2 pb-1 text-[11.5px] font-bold text-ink-3">Số lượng theo đơn vị tính</div>' +
+  pop.innerHTML = '<div class="px-2 pb-1 text-[12px] font-bold text-ink-3">Số lượng theo đơn vị tính</div>' +
     units.map((u) => '<div class="flex justify-between gap-6 px-2 py-0.5 text-[13px] tabular-nums"><span>' + esc(u || '(không ĐVT)') + '</span><b>' + KT.fmtQty(slState.slTheoDvt[u]) + '</b></div>').join('');
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();

@@ -87,7 +87,7 @@ function drawPending(box) {
   };
   box.querySelector('.att-list').innerHTML = list.length ? list.map((f, i) =>
     '<li class="att-item">' + thumb(f) +
-    '<span class="att-name">' + esc(f.name) + '<span class="block text-[11.5px] font-normal text-ink-3">' + sizeTxt(f.size) + ' · chờ lưu phiếu</span></span>' +
+    '<span class="att-name">' + esc(f.name) + '<span class="block text-[12px] font-normal text-ink-3">' + sizeTxt(f.size) + ' · chờ lưu phiếu</span></span>' +
     '<button type="button" class="icon-btn danger" data-pending-del="' + i + '" title="Bỏ file này" aria-label="Bỏ ' + esc(f.name) + '">' + icon('x') + '</button></li>').join('')
     : '<li class="text-[12.5px] text-ink-3">Chưa chọn file nào.</li>';
 }
@@ -121,7 +121,7 @@ function drawList(box) {
   box.querySelector('.att-list').innerHTML = list.length ? list.map((a) =>
     '<li class="att-item" data-att="' + a.id + '">' +
     (laAnh(a.type) ? '<img class="att-thumb" src="/api/attachments/' + a.id + '" alt="" loading="lazy">' : '<span class="att-thumb att-pdf">' + esc(NHAN[a.type] || 'FILE') + '</span>') +
-    '<button type="button" class="att-name" data-att-act="view" title="Xem">' + esc(a.name) + '<span class="block text-[11.5px] font-normal text-ink-3">' + sizeTxt(a.size) + ' · ' + esc(KT.fmtDate(String(a.createdAt).slice(0, 10))) + '</span></button>' +
+    '<button type="button" class="att-name" data-att-act="view" title="Xem">' + esc(a.name) + '<span class="block text-[12px] font-normal text-ink-3">' + sizeTxt(a.size) + ' · ' + esc(KT.fmtDate(String(a.createdAt).slice(0, 10))) + '</span></button>' +
     '<a class="icon-btn" href="/api/attachments/' + a.id + '?tai=1" title="Tải về" aria-label="Tải về ' + esc(a.name) + '">' + icon('download') + '</a>' +
     (ro ? '' : '<button type="button" class="icon-btn danger" data-att-act="del" title="Xóa chứng từ" aria-label="Xóa ' + esc(a.name) + '">' + icon('trash') + '</button>') + '</li>').join('')
     : '<li class="text-[12.5px] text-ink-3">Chưa có chứng từ nào.</li>';

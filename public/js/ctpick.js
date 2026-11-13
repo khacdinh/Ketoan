@@ -63,7 +63,7 @@ export function moChonCongTrinh() {
     items = all.filter((x) => !q || KT.normalizeText((x.ma === NONE ? '' : x.ma) + ' ' + x.ten).includes(q));
     if (act >= items.length) act = Math.max(0, items.length - 1);
     $('#ct-list', pop).innerHTML = items.map((x, i) => '<button type="button" role="option" class="flex w-full cursor-pointer items-baseline gap-2 px-3 py-1.5 text-left hover:bg-accent-100' + (i === act ? ' bg-accent-100' : '') + '" data-ma="' + esc(x.ma) + '" aria-selected="' + (KT.keyOf(x.ma) === KT.keyOf(S.ct)) + '">' +
-      '<span class="min-w-0 flex-1"><b class="block truncate font-bold">' + esc(x.ten) + '</b>' + (x.ma && x.ma !== NONE ? '<span class="text-[11.5px] text-ink-3">' + esc(x.sub) + '</span>' : '<span class="text-[11.5px] text-ink-3">' + esc(x.sub) + '</span>') + '</span>' +
+      '<span class="min-w-0 flex-1"><b class="block truncate font-bold">' + esc(x.ten) + '</b>' + (x.ma && x.ma !== NONE ? '<span class="text-[12px] text-ink-3">' + esc(x.sub) + '</span>' : '<span class="text-[12px] text-ink-3">' + esc(x.sub) + '</span>') + '</span>' +
       (KT.keyOf(x.ma) === KT.keyOf(S.ct) ? icon('check', 'text-pen') : '') + '</button>').join('') || '<div class="px-3 py-3 text-ink-3">Không có công trình nào khớp.</div>';
   };
   const chon = (ma) => { dong(); datCongTrinh(ma); };

@@ -223,7 +223,7 @@ function recentHtml() {
     '<li class="grid grid-cols-[40px_minmax(0,1fr)_auto] items-baseline gap-2.5 py-2">' +
     '<span class="text-[12px] tabular-nums text-ink-3">' + esc(fdate(r.ngay).slice(0, 5)) + '</span>' +
     '<div class="min-w-0"><div class="truncate text-[13px]">' + esc(r.noiDung || 'Không có nội dung') + '</div>' +
-    '<div class="truncate text-[11.5px] text-ink-3">' + esc([r.soPhieu, r.maDuAn].filter(Boolean).join(' · ')) + '</div></div>' +
+    '<div class="truncate text-[12px] text-ink-3">' + esc([r.soPhieu, r.maDuAn].filter(Boolean).join(' · ')) + '</div></div>' +
     '<span class="text-[13px] font-bold tabular-nums ' + (r.chi > 0 ? 'text-ink' : 'text-income') + '">' + (r.chi > 0 ? '−' + money(r.chi) : '+' + money(r.thu)) + '</span></li>').join('') + '</ul>';
 }
 

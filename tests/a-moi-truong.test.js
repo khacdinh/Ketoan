@@ -92,7 +92,13 @@ test('A2.5 mọi tệp được index.html và CSS tham chiếu đều tồn t�
   const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8');
   const refs = [];
   html.replace(/(?:src|href)="([^"#]+)"/g, (m, u) => { if (!/^(https?:|data:|mailto:)/.test(u)) refs.push(u); return m; });
-  refs.forEach((u) => assert.ok(fs.existsSync(path.join(ROOT, 'public', u.split('?')[0])), 'index.html tham chiếu tệp không có: ' + u));
+  // /api/logo là route động (logo đơn vị đổi được trong Cài đặt): chưa có logo riêng thì máy chủ trả file mặc định này
+  const ROUTE_DONG = { '/api/logo': 'img/logo-dien-thuy-hinh.png' };
+  refs.forEach((u) => {
+    const p = u.split('?')[0];
+    assert.ok(!p.startsWith('/api/') || ROUTE_DONG[p], 'index.html tham chiếu route API chưa khai báo trong test: ' + u);
+    assert.ok(fs.existsSync(path.join(ROOT, 'public', ROUTE_DONG[p] || p)), 'index.html tham chiếu tệp không có: ' + u);
+  });
   ['css/app.css', 'vendor/lucide/icons.css'].forEach((c) => {
     const file = path.join(ROOT, 'public', c);
     const css = fs.readFileSync(file, 'utf8');

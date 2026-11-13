@@ -179,7 +179,7 @@ function moMenuDayDu() {
   openModal({
     title: 'Tất cả chức năng',
     size: 'small',
-    body: NAV.map((g) => '<div class="mb-3">' + (g.head ? '<div class="mb-1 text-[11px] font-bold text-ink-3">' + esc(g.head) + '</div>' : '') +
+    body: NAV.map((g) => '<div class="mb-3">' + (g.head ? '<div class="mb-1 text-[12px] font-bold text-ink-3">' + esc(g.head) + '</div>' : '') +
       g.items.filter((it) => it[0].startsWith('@') || duocMo(it[0])).map(([k, icono, label, , tab]) =>
         '<a href="' + (k.startsWith('@') ? '#' : '#/' + k) + '" data-route="' + esc(k) + '"' + (tab ? ' data-tab="' + tab + '"' : '') + ' class="flex h-12 items-center gap-3 border-b border-rule px-1 text-[15px]"><i class="ph ' + icono + ' text-[18px] text-neutral-700" aria-hidden="true"></i>' + esc(label) + '</a>').join('') + '</div>').join(''),
     onMount(el, h) {
@@ -259,6 +259,7 @@ function scheduleBadge() {
 function updateFooter() {
   const s = S.db.settings;
   $('#org-name').textContent = s.tenDonVi || 'Chưa đặt tên đơn vị';
+  $('#org-name').title = s.tenDonVi || '';
   const ton = S.ledger.length ? S.ledger[S.ledger.length - 1].ton : 0;
   $('#side-fund').innerHTML = '<div class="fund' + (ton < 0 ? ' neg' : '') + '">' + KT.fmtMoney(ton) + ' đ</div>';
   const t = S.savedAt;

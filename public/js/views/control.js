@@ -347,7 +347,7 @@ function renderIssues(el) {
 function freshEl(el) { const n = el.cloneNode(false); el.replaceWith(n); return n; }
 
 registerTab({ key: 'can-xu-ly', order: 10, label: 'Cần xử lý', icon: 'flag', render: renderIssues,
-  badge: () => { const n = anomalies().open; return n ? '<span class="ml-1 rounded-full bg-[#FFD27A] px-1.5 text-[11.5px] font-bold text-[#3D2600] tabular-nums">' + n + '</span>' : ''; } });
+  badge: () => { const n = anomalies().open; return n ? '<span class="ml-1 rounded-full bg-[#FFD27A] px-1.5 text-[12px] font-bold text-[#3D2600] tabular-nums">' + n + '</span>' : ''; } });
 
 /* ============================== KHÓA SỔ ============================== */
 

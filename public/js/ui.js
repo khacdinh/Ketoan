@@ -430,12 +430,25 @@ export function openModal(opts) {
 // Màn đăng nhập / đăng nhập lại đang che màn hình: phím tắt không được chạm vào hộp thoại bên dưới (Esc không đóng form đang nhập dở)
 export const dangCheDangNhap = () => !!document.querySelector('#auth-root .auth-screen');
 
+// Tab / Shift+Tab chỉ đi vòng trong hộp thoại trên cùng, không lọt ra menu trái hay trang phía sau
+const O_NHAN_TIEU_DIEM = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]):not(.date-native), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function giuTabTrongHopThoai(e, modal) {
+  const ds = $$(O_NHAN_TIEU_DIEM, modal).filter((el) => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  if (!ds.length) return;
+  const dau = ds[0], cuoi = ds[ds.length - 1], dang = document.activeElement;
+  const ngoai = !modal.contains(dang);
+  if (e.shiftKey && (ngoai || dang === dau)) { e.preventDefault(); cuoi.focus(); }
+  else if (!e.shiftKey && (ngoai || dang === cuoi)) { e.preventDefault(); dau.focus(); }
+}
+
 document.addEventListener('keydown', (e) => {
   if (dangCheDangNhap()) return;
   if (e.key === 'Escape' && openModals.length) {
     e.preventDefault();
     openModals[openModals.length - 1].close();
   }
+  // menu thả xuống (gắn vào body) tự lo phím của nó
+  if (e.key === 'Tab' && !e.defaultPrevented && openModals.length && !(e.target.closest && e.target.closest('.menu'))) giuTabTrongHopThoai(e, openModals[openModals.length - 1].el);
 });
 
 export function hasOpenModal() { return openModals.length > 0; }

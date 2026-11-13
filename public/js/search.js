@@ -56,9 +56,9 @@ export function moTimKiem() {
         if (!q.value.trim()) { res.innerHTML = '<p class="py-8 text-center text-ink-3">Gõ số phiếu, tên nhà cung cấp, tên vật tư, nội dung hoặc số tiền.</p>'; return; }
         if (!ket.length) { res.innerHTML = '<p class="py-8 text-center text-ink-3">Không thấy kết quả nào cho “' + esc(q.value) + '”.</p>'; return; }
         let i = 0;
-        res.innerHTML = ket.map((g) => '<div class="mb-2"><div class="px-2 pb-1 text-[11px] font-bold text-ink-3">' + esc(g.tieuDe) + (g.tong > g.items.length ? ' · ' + g.tong + ' kết quả, hiện ' + g.items.length : '') + '</div>' +
+        res.innerHTML = ket.map((g) => '<div class="mb-2"><div class="px-2 pb-1 text-[12px] font-bold text-ink-3">' + esc(g.tieuDe) + (g.tong > g.items.length ? ' · ' + g.tong + ' kết quả, hiện ' + g.items.length : '') + '</div>' +
           g.items.map((it) => { const k = i++; return '<button type="button" role="option" data-i="' + k + '" class="flex w-full cursor-pointer items-baseline gap-3 border-b border-rule px-2 py-1.5 text-left hover:bg-accent-100' + (k === act ? ' bg-accent-100' : '') + '" aria-selected="' + (k === act) + '">' +
-            '<span class="min-w-0 flex-1"><b class="block truncate font-bold">' + esc(it.ten) + '</b><span class="text-[11.5px] text-ink-3">' + esc(it.phu) + '</span></span><span class="text-[12.5px] tabular-nums text-ink-2">' + esc(it.phai) + '</span></button>'; }).join('') + '</div>').join('');
+            '<span class="min-w-0 flex-1"><b class="block truncate font-bold">' + esc(it.ten) + '</b><span class="text-[12px] text-ink-3">' + esc(it.phu) + '</span></span><span class="text-[12.5px] tabular-nums text-ink-2">' + esc(it.phai) + '</span></button>'; }).join('') + '</div>').join('');
         const cur = res.querySelector('[data-i="' + act + '"]');
         if (cur) cur.scrollIntoView({ block: 'nearest' });
       };
