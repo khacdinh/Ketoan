@@ -1,5 +1,6 @@
 /* Phiếu nhập chi phí (tương đương sheet PHIEU_NHAP + macro GhiPhieuNhap):
  * khai báo đầu phiếu một lần, rồi nhập nhiều dòng Mã VT × Số lượng × Đơn giá (hoặc chỉ Thành tiền cho khoản khoán). */
+import { luuCoCanhBao } from '../canhbao.js';
 import { $, $$, esc, money, fdate, icon, api, toast, showError, confirmDialog, confirmCopy, freshRoot, debounce, dateField, highlight, LS, focusInput, fieldError, busy, setPageTags, densityToggle, bindDensity } from '../ui.js';
 import { printSlip } from '../print.js';
 import { hauQuaCongNo } from '../congno.js';
@@ -93,7 +94,9 @@ function lineFromCost(c, headCT) {
     // công trình riêng của dòng: chỉ ghi khi khác công trình đầu phiếu (nhà / khu của dòng đó giữ ngầm để không mất khi lưu lại)
     ct: c.maCT && KT.keyOf(c.maCT) !== KT.keyOf(headCT) ? c.maCT : '', nha: c.maCT && KT.keyOf(c.maCT) !== KT.keyOf(headCT) ? (c.maNha || '') : '',
     // dòng cũ không có vật tư (khoản nhân công, phí...): giữ hạng mục đã lưu để sửa lại phiếu không mất; dòng có vật tư thì theo vật tư
-    hmCu: hmCuaVatTu(c.maVT) ? '' : ten || '', goiY: ''
+    hmCu: hmCuaVatTu(c.maVT) ? '' : ten || '', goiY: '',
+    // cảnh báo đã xác nhận "Vẫn lưu" (giữ khi sửa phiếu; server chỉ giữ loại còn đang cảnh báo)
+    xacNhan: c.xacNhan || null
   };
 }
 
@@ -116,7 +119,9 @@ function initialState(params, banSaoLuu) {
   if (!lines.length) return { key, mode: 'missing', header: {}, lines: [] };
   const header = Object.assign(headerFromLine(lines[0]), { maCT: '', maNha: '' }); // công trình, nhà / khu ghi ở từng dòng
   if (mode === 'dup') { header.ngay = KT.todayISO(); header.soPhieu = ''; header.soTuDong = true; }
-  return { key, mode, phieuId: params.phieu || null, nhap: mode === 'edit' && KT.isDraft(lines[0]), header, lines: lines.map((c) => lineFromCost(c, '')).concat([blankLine()]) };
+  const dong = lines.map((c) => lineFromCost(c, ''));
+  if (mode === 'dup') dong.forEach((l) => { l.xacNhan = null; }); // phiếu nhân bản là phiếu mới: xác nhận lại nếu có cảnh báo
+  return { key, mode, phieuId: params.phieu || null, nhap: mode === 'edit' && KT.isDraft(lines[0]), header, lines: dong.concat([blankLine()]) };
 }
 
 // Phiếu sửa / nhân bản đang có thay đổi chưa lưu (so với dữ liệu đã lưu): vd đã bấm × xóa một dòng
@@ -551,7 +556,7 @@ export function renderCostEntry(root) {
   function dupRow(i) {
     const l = st.lines[i];
     if (!l || isBlank(l)) return;
-    st.lines.splice(i + 1, 0, Object.assign({}, l, { giuGia: '' }));
+    st.lines.splice(i + 1, 0, Object.assign({}, l, { giuGia: '', xacNhan: null }));
     drawRows();
     saveDraft(st);
     focusCell(i + 1, 'soLuong');
@@ -588,6 +593,7 @@ export function renderCostEntry(root) {
     const ncc = supplierByCode(resolveCode(S.db.suppliers, h.maNCC));
     if (!ncc) return fail(h.maNCC ? 'Nhà cung cấp "' + h.maNCC + '" chưa có trong danh mục' : 'Chọn nhà cung cấp', null, 'maNCC');
     const lines = [];
+    const kiem = [];
     for (let i = 0; i < st.lines.length; i++) {
       const l = st.lines[i];
       if (isBlank(l)) continue;
@@ -612,15 +618,31 @@ export function renderCostEntry(root) {
         if (m) return fail(where + 'vật tư "' + m.ma + '" chưa gắn hạng mục. Vào Danh mục > Vật tư để gắn hạng mục (kéo theo nhóm chi phí)', i, 'maVT');
         return fail(where + 'cần Mã vật tư (đã gắn hạng mục và nhóm chi phí). Nhân công, phí… cũng tạo thành vật tư ở Danh mục > Vật tư', i, 'maVT');
       }
-      lines.push(Object.assign({ _row: i + 1, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), maHM: hm, maCT: lct.ma, maNha: lnha ? lnha.ma : '' }, so.nhap));
+      lines.push(Object.assign({ _row: i + 1, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), maHM: hm, maCT: lct.ma, maNha: lnha ? lnha.ma : '' }, so.nhap, l.xacNhan ? { xacNhan: l.xacNhan } : {}));
+      kiem.push({ ngay: h.ngay, maNCC: ncc.ma, maCT: lct.ma, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), soLuong: so.soLuong, donGia: so.donGia, thanhTien: so.thanhTien, _cu: !m && !!hmCu, xacNhan: l.xacNhan });
     }
     if (!lines.length) return fail('Phiếu chưa có dòng hàng nào', 0, 'maVT');
+    // Kiểm tra chung với server (shared.js): chặn cứng → báo ngay ở ô; cảnh báo mềm → pop-up (Sửa lại / Vẫn lưu)
+    const kq = KT.kiemTraChiPhi(S.all, kiem, { boQua: editing ? slipLines(st.phieuId).map((c) => c.id) : [], choPhepKhongVT: (x) => x._cu });
+    const COT_O = { maCT: 'ct', maVT: 'maVT', soLuong: 'soLuong', donGia: 'donGia', thanhTien: 'thanhTien' };
+    if (kq.loi.length) {
+      const e0 = kq.loi[0];
+      const where = 'Dòng ' + lines[e0.dong]._row + ': ';
+      return COT_O[e0.cot] ? fail(where + e0.msg, lines[e0.dong]._row - 1, COT_O[e0.cot]) : fail(e0.msg, null, e0.cot === 'ngay' ? 'ngay' : 'maNCC');
+    }
     if (h.soTuDong) { h.soPhieu = soMH(h.ngay); get('soPhieu').value = h.soPhieu; } // số mới nhất (phòng số đã bị phiếu khác dùng)
     const payload = { header: { ngay: h.ngay, maCT: '', maNha: '', maNCC: ncc.ma, soPhieu: h.soPhieu, trangThai: asDraft ? 'nhap' : '' }, lines };
     saving = true;
     const done = busy(root.querySelector(asDraft ? '[data-act=save-draft]' : '[data-act=save]'), editing || asDraft ? 'Đang lưu…' : 'Đang ghi…');
     try {
-      const r = editing ? await api('PUT', '/api/cost-slips/' + st.phieuId, payload) : await api('POST', '/api/cost-slips', payload);
+      const r = await luuCoCanhBao({
+        body: payload, dongs: lines, canhBaoTruoc: kq.canhBao, tieuDe: 'Phiếu nhập có điểm cần kiểm tra lại',
+        nhanDong: (d) => { const x = lines[d]; const mt = x && x.maVT ? materialByCode(x.maVT) : null; return 'Dòng ' + (x ? x._row : d + 1) + (mt ? ' · ' + mt.ten : x && x.dienGiai ? ' · ' + x.dienGiai : ''); },
+        onSuaLai: (w) => { if (w && lines[w.dong]) mark(lines[w.dong]._row - 1, COT_O[w.cot] || 'maVT'); },
+        goi: (b) => (editing ? api('PUT', '/api/cost-slips/' + st.phieuId, b) : api('POST', '/api/cost-slips', b))
+      });
+      if (!r) return; // Sửa lại: con trỏ đã ở ô có vấn đề
+      const nXN = (r.canhBao || []).filter((w) => w.daXacNhan).length;
       // chứng từ đã chọn khi lập phiếu mới: tải lên gắn vào phiếu vừa lưu
       const cho = editing ? [] : pendingFiles(PENDING);
       if (cho.length && r.phieuId) {
@@ -629,7 +651,7 @@ export function renderCostEntry(root) {
         if (n) toast('Đã đính kèm ' + n + ' / ' + cho.length + ' file vào phiếu');
       }
       toast(asDraft ? 'Đã lưu nháp ' + r.count + ' dòng, tổng ' + money(r.total) + ' đ (chưa ghi sổ, chưa tính vào chi phí)'
-        : (editing && !st.nhap ? 'Đã lưu phiếu: ' : 'Đã ghi ') + r.count + ' dòng, tổng ' + money(r.total) + ' đ vào sổ chi phí');
+        : (editing && !st.nhap ? 'Đã lưu phiếu: ' : 'Đã ghi ') + r.count + ' dòng, tổng ' + money(r.total) + ' đ vào sổ chi phí' + (nXN ? ' (đã ghi xác nhận ' + nXN + ' cảnh báo)' : ''));
       draft = null;
       LS.set('cp.draft', null);
       if (editing || st.mode === 'dup') location.hash = '#/cp-nhap';

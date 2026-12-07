@@ -132,7 +132,8 @@ export function openMaterialForm(m, onSaved) {
   return catalogForm({
     title: isEdit ? 'Sửa vật tư ' + m.ma : 'Thêm vật tư',
     endpoint: '/api/materials',
-    values: Object.assign({ ma: '', ten: '', dvt: '', ghiChu: '', loaiCP: '' }, m || {}, { hmTen: it ? it.ten : (m && m.hmTen) || '' }),
+    values: Object.assign({ ma: '', ten: '', dvt: '', ghiChu: '', loaiCP: '' }, m || {}, { hmTen: it ? it.ten : (m && m.hmTen) || '',
+      nguongLechGia: m && Number(m.nguongLechGia) > 0 ? String(m.nguongLechGia) : '' }),
     onSaved,
     extra: '<datalist id="dl-hm-f">' + S.db.costItems.map((x) => '<option value="' + esc(x.ten) + '">').join('') + '</datalist>' +
       '<datalist id="dl-dvt-f">' + Array.from(new Set(S.db.materials.map((x) => x.dvt).filter(Boolean))).map((x) => '<option value="' + esc(x) + '">').join('') + '</datalist>',
@@ -141,6 +142,8 @@ export function openMaterialForm(m, onSaved) {
       { name: 'dvt', label: 'Đơn vị tính chuẩn', list: 'dl-dvt-f', placeholder: 'cây, kg, m3, viên...' },
       { name: 'ten', label: 'Tên vật tư', required: true, wide: true },
       { name: 'hmTen', label: 'Hạng mục', required: true, list: 'dl-hm-f', placeholder: 'Gõ tên hạng mục', hint: 'Mọi dòng chi phí của vật tư này tính vào hạng mục (và nhóm chi phí) này' },
+      { name: 'nguongLechGia', label: 'Ngưỡng lệch giá riêng (%)', placeholder: 'Để trống = ngưỡng chung (' + (Number((S.all.settings || {}).nguongLechGia) || KT.NHAP_DEFAULTS.nguongLechGia) + '%)',
+        hint: 'Khi nhập, đơn giá lệch quá ngưỡng này so với giá thường mua thì hỏi lại. Vật tư giá hay biến động (thép, xăng dầu) đặt cao hơn' },
       { name: 'ghiChu', label: 'Ghi chú', wide: true }
     ],
     transform(d) { d.maHM = d.hmTen; } // giữ hmTen để kiểm tra ô bắt buộc (máy chủ bỏ qua trường lạ)

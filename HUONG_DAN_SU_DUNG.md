@@ -589,7 +589,8 @@ Kiểm soát → **Khóa sổ**: bảng từng tháng (số dòng, thu, chi, chi
 ### 16.6 Cần xử lý (kiểm tra bất thường)
 Phần mềm tự rà soát và đếm số việc (con số vàng trên menu “Kiểm soát” và ô đầu mục “Cần chú ý” ở Tổng quan):
 - **Nghi trùng**: hai dòng chi phí cùng ngày, NCC, vật tư, thành tiền; hai dòng sổ cùng ngày, NCC (hoặc nội dung), số tiền.
-- **Đơn giá lệch nhiều so với giá thường mua** cùng vật tư, cùng NCC (mặc định lệch quá 30%, chỉnh được). Mã chung “XX-…” không so.
+- **Đơn giá lệch nhiều so với giá thường mua** cùng vật tư: so với trung vị các lần mua của chính NCC đó, NCC chưa bán lần nào thì so với mọi NCC (mặc định lệch quá 30%, chỉnh được chung, hoặc riêng từng vật tư ở ô “Ngưỡng lệch giá riêng”). Mã chung “XX-…” và dòng theo khoản không so.
+- **Số lượng bất thường**: gấp quá 10 lần (chỉnh được) trung vị số lượng các lần mua trước — hay gặp khi gõ đảo số lượng với đơn giá (1.000 m³ × 7.500 đ thay vì 10 m³ × 750.000 đ).
 - **Ngày bất thường**: ở tương lai, trước năm 2000, hoặc khác xa các dòng nhập liền trước / liền sau (hay gặp khi gõ nhầm năm).
 - **Vật tư chưa xác định** (mã XX-CHUAXACDINH) hoặc vật tư đang dùng mà chưa gán hạng mục.
 - **Thiếu hạng mục** hoặc mã NCC / dự án / công trình chưa có trong danh mục.
@@ -610,6 +611,31 @@ Phần mềm tự rà soát và đếm số việc (con số vàng trên menu �
 
 Mỗi cảnh báo có nút **Mở để sửa** (mở đúng dòng / phiếu), **Xem trong sổ** (với nghi trùng) và **Bỏ qua** (khi đúng thật, có thể ghi chú;
 có lưu nhật ký, không nhắc lại; muốn xem lại tick “Hiện cả cảnh báo đã bỏ qua” rồi **Theo dõi lại**).
+
+Dòng đã bấm **Vẫn lưu** ở pop-up cảnh báo khi nhập (mục 16.9) không bị báo lại cùng loại cảnh báo đó. Muốn rà lại các dòng này (đối chiếu cuối tháng), tick **Dòng đã xác nhận lệch**: mỗi dòng ghi “Đã xác nhận khi nhập”, lý do và thời điểm.
+
+### 16.9 Cảnh báo khi nhập (Phiếu nhập chi phí, Ghi thu / chi)
+Khi bấm lưu, phần mềm kiểm tra phiếu bằng đúng các phép của Cần xử lý, nên sai sót bị chặn ngay lúc nhập thay vì cuối tháng mới thấy.
+
+**Không cho lưu** (báo đỏ ở ô có lỗi):
+- Thiếu ngày, công trình, nhà cung cấp hoặc mã vật tư; mã chưa xác định (XX-CHUAXACDINH, …_CHUAXACDINH).
+- Thành tiền bằng 0 (kể cả hàng tặng ĐG 0: ghi vào diễn giải của dòng hàng chính); số lượng hoặc đơn giá âm.
+
+**Hỏi lại, vẫn cho lưu** — mọi cảnh báo của cả phiếu gom vào MỘT pop-up, có số cụ thể:
+1. Đơn giá lệch quá ngưỡng so với giá thường mua (mặc định 30%, riêng từng vật tư được).
+2. Số lượng gấp quá 10 lần bình thường. VD: “ĐÁ 1*2: đơn giá 7.500 đ, giá thường 700.000 đ (thấp hơn 99%). Số lượng 1.000 m³, thường 2 đến 4 m³”.
+3. Nghi trùng: đã có dòng cùng NCC, cùng ngày, cùng vật tư, cùng thành tiền (hoặc hai dòng giống hệt trong cùng phiếu).
+4. Phiếu chi trả NCC cho công trình mà NCC đó không có chi phí.
+5. Trả vượt số NCC còn nợ ở công trình đó.
+6. Phiếu chi chưa có số: phần mềm tự cấp số kế tiếp khi lưu (chỉ báo, không cần xác nhận).
+
+Trong pop-up: ô **Lý do** (không bắt buộc), nút **Sửa lại** (đóng, đưa con trỏ về ô có vấn đề) và **Vẫn lưu** (ghi vào từng dòng: loại cảnh báo, lý do, thời điểm). Sửa lại dòng đó cho đúng thì dấu xác nhận tự mất.
+
+Ở **Ghi thu / chi**, chọn NCC xong sẽ hiện bảng **Công nợ theo công trình** (còn phải trả / ứng dư); phiếu chi mới tự gợi ý công trình NCC còn nợ nhiều nhất (đổi được), bấm một dòng của bảng để chọn công trình đó.
+
+**Nhập Excel** không hỏi từng dòng: nhập xong hiện danh sách cảnh báo của các dòng mới vào (tải được file CSV). Dòng mục “Chặn khi nhập tay” vẫn được nhập để không mất dữ liệu, nhưng cần sửa lại.
+
+Các ngưỡng (lệch giá %, số lượng gấp mấy lần) chỉnh ở đầu tab Kiểm soát › Cần xử lý (ô “Giá lệch quá (%)”, “Số lượng gấp quá (lần)”, nút Lưu ngưỡng); ngưỡng giá riêng của vật tư ở Danh mục › Vật tư.
 
 ### 16.7 Kiểm quỹ (đối chiếu tồn quỹ)
 Kiểm soát → **Kiểm quỹ**: chọn ngày, đếm tiền trong két, nhập **Số tiền thực tế** (hoặc mở “Bảng kê số tờ theo mệnh giá” để phần mềm

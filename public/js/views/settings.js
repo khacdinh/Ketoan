@@ -3,6 +3,7 @@ import { $, esc, money, icon, duo, download, api, toast, showError, confirmDialo
 import { S } from '../state.js';
 import { A, capNhat, hienMaDuPhong, goiAuth, oMatKhau, ganOMatKhau, coQuyen } from '../auth.js';
 import { BQ } from '../banquyen.js';
+import { moBaoCaoNhap } from '../canhbao.js';
 
 // Bản quyền (chỉ ở bản đóng gói exe — khi chạy node server.js không bắt kích hoạt nên không hiện)
 function banQuyenSection() {
@@ -306,6 +307,7 @@ async function previewImport(file, root) {
       const r = await api('POST', '/api/import?mode=' + mode + '&ten=' + encodeURIComponent(file.name), buf, true);
       const a = r.result.added;
       toast('Đã nhập ' + a.entries + ' dòng sổ, ' + a.projects + ' công trình, ' + a.suppliers + ' nhà cung cấp' + (r.result.skipped ? '. Bỏ qua ' + r.result.skipped + ' dòng trùng' : ''));
+      moBaoCaoNhap(r.result.canhBaoNhap, file.name);
     } catch (err) { showError(err); }
     if (b.isConnected) { done(); box.querySelectorAll('[data-imp]').forEach((x) => { x.disabled = false; }); }
   };
@@ -410,6 +412,7 @@ function previewCostImport(file, buf, p, box, root) {
       const a = r.result.added;
       toast('Đã nhập ' + a.costs + ' dòng chi phí, ' + a.materials + ' vật tư, ' + a.items + ' hạng mục' + (a.entries ? ', ' + a.entries + ' dòng sổ thu chi' : '') + (a.extPayments ? ', ' + a.extPayments + ' khoản trả ngoài quỹ' : '') + (a.soDuDauKy ? ', ' + a.soDuDauKy + ' số dư đầu kỳ NCC' : '') +
         (r.result.skipped ? '. Bỏ qua ' + r.result.skipped + ' dòng trùng' : ''));
+      moBaoCaoNhap(r.result.canhBaoNhap, file.name);
     } catch (err) {
       showError(err);
       if (b.isConnected) { done(); box.querySelectorAll('[data-imp]').forEach((x) => { x.disabled = false; }); }

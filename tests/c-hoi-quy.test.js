@@ -219,8 +219,10 @@ test('C7 phiếu thu/chi: gộp theo số phiếu, PT/PC, số tiền bằng ch�
     await add({ soPhieu: 'PT001/09', noiDung: 'Nhận tạm ứng', thu: '10tr' });
     await add({ noiDung: 'Không số phiếu', chi: 1 });
     const db = await srv.db();
+    // phiếu chi chưa có số: phần mềm tự cấp số kế tiếp khi lưu (cảnh báo khi nhập, mục 6)
+    assert.equal(db.entries.find((e) => e.noiDung === 'Không số phiếu').soPhieu, 'PC003/09');
     const vs = KT.buildVouchers(db);
-    assert.equal(vs.length, 3);
+    assert.equal(vs.length, 4);
     const pc1 = vs.find((v) => v.key === 'PC001/09');
     assert.equal(pc1.loai, 'chi'); assert.equal(pc1.soDong, 2); assert.equal(pc1.soTien, 2000000);
     assert.equal(pc1.bangChu, 'Hai triệu đồng');
@@ -230,7 +232,7 @@ test('C7 phiếu thu/chi: gộp theo số phiếu, PT/PC, số tiền bằng ch�
     assert.equal(pt1.loai, 'thu'); assert.equal(pt1.soTien, 10000000); assert.equal(pt1.bangChu, 'Mười triệu đồng');
     assert.equal(vs.find((v) => v.key === 'PC002/09').nguoiNhan, 'Anh Ba');
     // số phiếu kế tiếp
-    assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-09-20')).soPhieu, 'PC003/09');
+    assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-09-20')).soPhieu, 'PC004/09');
     assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=thu&ngay=2026-09-20')).soPhieu, 'PT002/09');
     assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-10-02')).soPhieu, 'PC001/10');
     assert.equal(KT.nextVoucherNo(db, 'chi', '2027-09-01'), 'PC001/09', 'sang năm mới đánh số lại');

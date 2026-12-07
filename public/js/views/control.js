@@ -217,8 +217,8 @@ function renderTrash(el) {
 
 /* ============================== CẦN XỬ LÝ ============================== */
 
-const ANOM_ICON = { trung: 'copy', gia: 'tag', ngay: 'calendar', vt: 'package', thieu: 'warnTri', nhap: 'draft', tien: 'coins', quy: 'money', congno: 'scales', thuchi: 'receipt', chiphi: 'book' };
-const cxl = { loai: '', showIgnored: false, more: {} };
+const ANOM_ICON = { trung: 'copy', gia: 'tag', soluong: 'scales', ngay: 'calendar', vt: 'package', thieu: 'warnTri', nhap: 'draft', tien: 'coins', quy: 'money', congno: 'scales', thuchi: 'receipt', chiphi: 'book' };
+const cxl = { loai: '', showIgnored: false, xacNhan: false, more: {} };
 
 // Mở đúng chỗ để sửa bản ghi của cảnh báo
 export function openTarget(t) {
@@ -266,8 +266,12 @@ function showInLedger(it) {
 function renderIssues(el) {
   const a = anomalies();
   const st = Object.assign({}, KT.ANOMALY_DEFAULTS, S.all.settings);
-  const nIgnored = a.items.filter((x) => x.ignored).length;
-  const list = a.items.filter((x) => (cxl.showIgnored || !x.ignored) && (!cxl.loai || x.loai === cxl.loai));
+  const nIgnored = a.items.filter((x) => x.ignored && !x.daXacNhan).length;
+  // "Dòng đã xác nhận lệch": các dòng người nhập đã bấm "Vẫn lưu" ở pop-up cảnh báo — không tính là việc cần xử lý, chỉ xem để đối soát
+  const nXacNhan = a.items.filter((x) => x.daXacNhan).length;
+  if (cxl.xacNhan && !nXacNhan) cxl.xacNhan = false;
+  const hien = (x) => (cxl.xacNhan ? !!x.daXacNhan : !x.daXacNhan && (cxl.showIgnored || !x.ignored));
+  const list = a.items.filter((x) => hien(x) && (!cxl.loai || x.loai === cxl.loai));
   const byType = new Map();
   list.forEach((x) => { if (!byType.has(x.loai)) byType.set(x.loai, []); byType.get(x.loai).push(x); });
   const chip = (k, label, n) => '<button type="button" class="btn btn-sm ' + (cxl.loai === k ? 'btn-primary' : 'btn-secondary') + '" data-loai="' + k + '">' + esc(label) +
@@ -277,13 +281,15 @@ function renderIssues(el) {
     '<p class="sheet-note">Phần mềm tự rà soát các dấu hiệu sai sót thường gặp. Bấm “Mở để sửa” để tới đúng dòng. Trường hợp đúng thật (ví dụ hai khoản giống nhau hợp lệ) thì bấm “Bỏ qua” — có lưu nhật ký, không hỏi lại nữa.</p></div>' +
     '<form id="cxl-nguong" class="flex flex-wrap items-end gap-2 text-[13px]" autocomplete="off">' +
     '<label class="field w-[150px]"><span class="label">Giá lệch quá (%)</span><input name="nguongLechGia" class="input input-sm text-right" inputmode="numeric" value="' + esc(st.nguongLechGia) + '"></label>' +
+    '<label class="field w-[150px]"><span class="label">Số lượng gấp quá (lần)</span><input name="heSoSoLuong" class="input input-sm text-right" inputmode="numeric" value="' + esc(st.heSoSoLuong) + '"></label>' +
     '<label class="field w-[150px]"><span class="label">Nháp để quá (ngày)</span><input name="soNgayNhapTon" class="input input-sm text-right" inputmode="numeric" value="' + esc(st.soNgayNhapTon) + '"></label>' +
     '<label class="field w-[150px]"><span class="label">Nợ NCC lâu quá (ngày)</span><input name="soNgayNoLau" class="input input-sm text-right" inputmode="numeric" value="' + esc(st.soNgayNoLau) + '"></label>' +
     '<label class="field w-[170px]"><span class="label">Khoản chi lớn từ (đồng)</span><input name="nguongChiLon" class="input input-sm text-right" inputmode="numeric" value="' + esc(money(st.nguongChiLon)) + '"></label>' +
     '<button type="submit" class="btn btn-secondary btn-sm">' + icon('save') + 'Lưu ngưỡng</button></form></div>' +
-    '<div class="flex flex-wrap items-center gap-2 px-5 pb-4">' + chip('', 'Tất cả', cxl.showIgnored ? a.items.length : a.open) +
-    Object.keys(KT.ANOMALY_TYPES).filter((k) => a.counts[k] || (cxl.showIgnored && a.items.some((x) => x.loai === k))).map((k) => chip(k, KT.ANOMALY_TYPES[k], cxl.showIgnored ? a.items.filter((x) => x.loai === k).length : a.counts[k])).join('') +
-    '<span class="flex-1"></span>' + (nIgnored ? '<label class="check"><input type="checkbox" id="cxl-ign"' + (cxl.showIgnored ? ' checked' : '') + '>Hiện cả ' + nIgnored + ' cảnh báo đã bỏ qua</label>' : '') + '</div></section>' +
+    '<div class="flex flex-wrap items-center gap-2 px-5 pb-4">' + chip('', 'Tất cả', a.items.filter(hien).length) +
+    Object.keys(KT.ANOMALY_TYPES).map((k) => [k, a.items.filter((x) => x.loai === k && hien(x)).length]).filter(([, n]) => n).map(([k, n]) => chip(k, KT.ANOMALY_TYPES[k], n)).join('') +
+    '<span class="flex-1"></span>' + (nXacNhan ? '<label class="check"><input type="checkbox" id="cxl-xn"' + (cxl.xacNhan ? ' checked' : '') + '>Dòng đã xác nhận lệch (' + nXacNhan + ')</label>' : '') +
+    (nIgnored && !cxl.xacNhan ? '<label class="check"><input type="checkbox" id="cxl-ign"' + (cxl.showIgnored ? ' checked' : '') + '>Hiện cả ' + nIgnored + ' cảnh báo đã bỏ qua</label>' : '') + '</div></section>' +
     (list.length ? Array.from(byType.entries()).map(([k, items]) => {
       const lim = cxl.more[k] ? items.length : 30;
       return '<section class="sheet overflow-hidden" aria-labelledby="cxl-h-' + k + '"><div class="flex items-center gap-2 border-b border-rule px-4 py-2.5">' +
@@ -291,11 +297,13 @@ function renderIssues(el) {
         '<span class="pill">' + items.length + '</span></div><ul class="divide-y divide-rule">' +
         items.slice(0, lim).map((it) => '<li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2.5' + (it.ignored ? ' opacity-60' : '') + '" data-key="' + esc(it.key) + '">' +
           '<div class="min-w-[260px] flex-1"><div class="font-medium text-ink">' + esc(it.tieuDe) + (it.ignored ? ' <span class="chip chip-idle">đã bỏ qua</span>' : '') + '</div>' +
-          '<div class="text-[12.5px] text-ink-2">' + esc(it.chiTiet) + '</div></div>' +
+          '<div class="text-[12.5px] text-ink-2">' + esc(it.chiTiet) + '</div>' +
+          (it.daXacNhan ? '<div class="mt-0.5 text-[12.5px] text-ink-2" data-xac-nhan><span class="chip chip-idle">' + icon('check') + 'Đã xác nhận khi nhập</span> ' +
+            esc((it.daXacNhan.lyDo ? 'Lý do: ' + it.daXacNhan.lyDo : 'Không ghi lý do') + (it.daXacNhan.at ? ' · ' + fmtTime(it.daXacNhan.at) : '')) + '</div>' : '') + '</div>' +
           (it.soTien ? '<div class="text-right font-semibold tabular-nums' + (it.soTien < 0 ? ' neg' : '') + '">' + money(it.soTien) + '</div>' : '') +
           '<div class="flex gap-1.5">' + (k === 'trung' ? '<button type="button" class="btn btn-ghost btn-sm" data-act="xem">' + icon('eye') + 'Xem trong sổ</button>' : '') +
           '<button type="button" class="btn btn-secondary btn-sm" data-act="mo">' + icon('edit') + 'Mở để sửa</button>' +
-          (it.ignored ? '<button type="button" class="btn btn-ghost btn-sm" data-act="theo-doi">' + icon('refresh') + 'Theo dõi lại</button>'
+          (it.daXacNhan ? '' : it.ignored ? '<button type="button" class="btn btn-ghost btn-sm" data-act="theo-doi">' + icon('refresh') + 'Theo dõi lại</button>'
             : '<button type="button" class="btn btn-ghost btn-sm" data-act="bo-qua">' + icon('eyeSlash') + 'Bỏ qua</button>') + '</div></li>').join('') +
         (items.length > lim ? '<li class="px-4 py-2"><button type="button" class="btn btn-ghost btn-sm" data-more="' + k + '">Hiện thêm ' + (items.length - lim) + ' mục</button></li>' : '') +
         '</ul></section>';
@@ -328,16 +336,19 @@ function renderIssues(el) {
       try { await api('POST', '/api/warnings/unignore', { key: it.key }); toast('Đã theo dõi lại cảnh báo'); } catch (err) { showError(err); }
     }
   });
+  const xn = $('#cxl-xn', el);
+  if (xn) xn.addEventListener('change', () => { cxl.xacNhan = xn.checked; cxl.loai = ''; renderIssues(freshEl(el)); });
   const ign = $('#cxl-ign', el);
   if (ign) ign.addEventListener('change', () => { cxl.showIgnored = ign.checked; renderIssues(freshEl(el)); });
   $('#cxl-nguong', el).addEventListener('submit', async (e) => {
     e.preventDefault();
     const fm = e.target;
-    const data = { nguongLechGia: Number(fm.elements.nguongLechGia.value), soNgayNhapTon: Number(fm.elements.soNgayNhapTon.value),
+    const data = { nguongLechGia: Number(fm.elements.nguongLechGia.value), heSoSoLuong: Number(fm.elements.heSoSoLuong.value), soNgayNhapTon: Number(fm.elements.soNgayNhapTon.value),
       soNgayNoLau: Number(fm.elements.soNgayNoLau.value), nguongChiLon: KT.parseAmount(fm.elements.nguongChiLon.value) };
     if (!Number.isInteger(data.soNgayNoLau) || data.soNgayNoLau < 7 || data.soNgayNoLau > 3650) return fieldError(fm.elements.soNgayNoLau, 'Nhập số ngày từ 7 đến 3650');
     if (!Number.isInteger(data.nguongChiLon) || data.nguongChiLon < 0) return fieldError(fm.elements.nguongChiLon, 'Nhập số tiền, ví dụ 5tr');
     if (!Number.isInteger(data.nguongLechGia) || data.nguongLechGia < 1 || data.nguongLechGia > 1000) return fieldError(fm.elements.nguongLechGia, 'Nhập số từ 1 đến 1000');
+    if (!Number.isInteger(data.heSoSoLuong) || data.heSoSoLuong < 2 || data.heSoSoLuong > 1000) return fieldError(fm.elements.heSoSoLuong, 'Nhập số từ 2 đến 1000');
     if (!Number.isInteger(data.soNgayNhapTon) || data.soNgayNhapTon < 1 || data.soNgayNhapTon > 365) return fieldError(fm.elements.soNgayNhapTon, 'Nhập số từ 1 đến 365');
     try { await api('PUT', '/api/settings', data); toast('Đã lưu ngưỡng kiểm tra'); } catch (err) { showError(err); }
   });

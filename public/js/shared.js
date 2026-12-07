@@ -1762,11 +1762,259 @@
       ': vào Kiểm soát sổ sách → Khóa sổ, bấm “Mở khóa” tháng ' + monthLabel(thang) + ' (cần ghi lý do, có lưu nhật ký).';
   }
 
+  /* ---------------- Kiểm tra khi nhập (pop-up xác nhận) ----------------
+     Dùng chung cho: màn hình Phiếu nhập chi phí, Ghi thu / chi (giao diện), API lưu (server), báo cáo sau khi nhập Excel,
+     và màn hình Cần xử lý (anomalies). Hai mức:
+       loi     = chặn cứng (không cho lưu): thiếu ngày / công trình / NCC / mã vật tư, mã "chưa xác định", thành tiền 0, số âm;
+       canhBao = cảnh báo mềm (vẫn cho lưu nếu người dùng bấm "Vẫn lưu"; lưu lại cờ xác nhận ở từng dòng: xacNhan). */
+  const CANH_BAO_NHAP = {
+    gia: 'Đơn giá lệch giá thường mua',
+    soluong: 'Số lượng bất thường',
+    trung: 'Nghi trùng',
+    saict: 'Trả cho công trình NCC không có chi phí',
+    travuot: 'Trả vượt số còn nợ',
+    sophieu: 'Phiếu chi chưa có số phiếu'
+  };
+  // sophieu chỉ là thông báo (phần mềm tự cấp số khi lưu), không cần xác nhận
+  const CANH_BAO_XAC_NHAN = ['gia', 'soluong', 'trung', 'saict', 'travuot'];
+  const NHAP_DEFAULTS = { nguongLechGia: 30, heSoSoLuong: 10 };
+
+  // Mã giữ chỗ kiểu XX-CHUAXACDINH, NCC_CHUAXACDINH: coi như chưa có mã
+  function laMaChuaXacDinh(ma) { return /chuaxacdinh/.test(normalizeText(ma).replace(/[^a-z0-9]/g, '')); }
+
+  // Dòng dùng được để so giá / số lượng: có vật tư thật (không phải mã chung XX-...), có số lượng và đơn giá (không phải theo khoản)
+  function dongSoSanhDuoc(c) {
+    return !!(c && c.maVT && !/^xx-/i.test(String(c.maVT).trim()) && !isKhoan(c) && c.donGia > 0 && c.soLuong > 0);
+  }
+  function xepSo(a, b) { return a - b; }
+  // Chỉ số mua theo vật tư (và theo NCC trong từng vật tư): mảng đơn giá, số lượng đã sắp xếp
+  function chiSoMua(costs, chiVT) {
+    const m = new Map();
+    (costs || []).forEach(function (c) {
+      if (!dongSoSanhDuoc(c)) return;
+      const kv = keyOf(c.maVT);
+      if (chiVT && !chiVT.has(kv)) return;
+      let v = m.get(kv);
+      if (!v) { v = { gia: [], sl: [], ncc: new Map() }; m.set(kv, v); }
+      v.gia.push(c.donGia);
+      v.sl.push(c.soLuong);
+      const kn = keyOf(c.maNCC);
+      if (!v.ncc.has(kn)) v.ncc.set(kn, []);
+      v.ncc.get(kn).push(c.donGia);
+    });
+    m.forEach(function (v) { v.gia.sort(xepSo); v.sl.sort(xepSo); v.ncc.forEach(function (a) { a.sort(xepSo); }); });
+    return m;
+  }
+  // Phần tử thứ k của mảng đã sắp xếp sau khi bỏ MỘT phần tử bằng bo (bo === undefined: không bỏ) — không phải chép mảng
+  function phanTuTru(a, bo) {
+    if (bo === undefined) return { n: a.length, at: function (k) { return a[k]; } };
+    let lo = 0;
+    let hi = a.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (a[mid] < bo) lo = mid + 1; else hi = mid; }
+    const i = lo < a.length && a[lo] === bo ? lo : -1;
+    if (i < 0) return { n: a.length, at: function (k) { return a[k]; } };
+    return { n: a.length - 1, at: function (k) { return a[k < i ? k : k + 1]; } };
+  }
+  function trungVi(a, bo) {
+    const x = phanTuTru(a, bo);
+    if (!x.n) return null;
+    return x.n % 2 ? x.at(x.n >> 1) : (x.at(x.n / 2 - 1) + x.at(x.n / 2)) / 2;
+  }
+  function phanVi(a, p, bo) {
+    const x = phanTuTru(a, bo);
+    return x.n ? x.at(Math.round(p * (x.n - 1))) : null;
+  }
+  function nguongGiaCua(db, maVT, vtx) {
+    const st = db.settings || {};
+    const m = maVT ? (vtx || indexBy(db.materials)).get(keyOf(maVT)) : null;
+    const rieng = m && Number(m.nguongLechGia) > 0 ? Number(m.nguongLechGia) : 0;
+    return rieng || Math.max(1, Number(st.nguongLechGia) || NHAP_DEFAULTS.nguongLechGia);
+  }
+  // So một dòng với lịch sử mua (idx từ chiSoMua). coTrong = dòng này đã nằm trong idx (Cần xử lý) → bỏ chính nó khi tính.
+  // Đơn giá: trung vị các lần mua cùng vật tư, ưu tiên cùng NCC (có ≥ 1 lần khác); không có thì mọi NCC (≥ 2 lần).
+  // Số lượng: lớn hơn heSo lần trung vị số lượng các lần mua vật tư đó (≥ 2 lần khác).
+  // Trả { gia: { ref, n, cungNCC, pct, nguong } | null, soluong: { med, lo, hi, n, heSo } | null }
+  function soSanhMua(db, idx, c, coTrong, nguong, vtx) {
+    const out = { gia: null, soluong: null };
+    if (!dongSoSanhDuoc(c)) return out;
+    const v = idx.get(keyOf(c.maVT));
+    if (!v) return out;
+    const tru = coTrong ? 1 : 0;
+    const theoNCC = v.ncc.get(keyOf(c.maNCC)) || [];
+    let ref = null;
+    let n = 0;
+    let cungNCC = false;
+    if (theoNCC.length - tru >= 1) { ref = trungVi(theoNCC, coTrong ? c.donGia : undefined); n = theoNCC.length - tru; cungNCC = true; }
+    else if (v.gia.length - tru >= 2) { ref = trungVi(v.gia, coTrong ? c.donGia : undefined); n = v.gia.length - tru; }
+    const ng = (nguong || nguongGiaCua(db, c.maVT, vtx)) / 100;
+    if (ref > 0) {
+      const r = c.donGia / ref;
+      if (Math.abs(r - 1) > ng + 1e-9) out.gia = { ref: ref, n: n, cungNCC: cungNCC, pct: Math.round((r - 1) * 100), nguong: Math.round(ng * 100) };
+    }
+    const heSo = Math.max(2, Number((db.settings || {}).heSoSoLuong) || NHAP_DEFAULTS.heSoSoLuong);
+    if (v.sl.length - tru >= 2) {
+      const bo = coTrong ? c.soLuong : undefined;
+      const med = trungVi(v.sl, bo);
+      if (med > 0 && c.soLuong > med * heSo) out.soluong = { med: med, lo: phanVi(v.sl, 0.1, bo), hi: phanVi(v.sl, 0.9, bo), n: v.sl.length - tru, heSo: heSo };
+    }
+    return out;
+  }
+  function tenVatTu(db, maVT, vtx) { const m = (vtx || indexBy(db.materials)).get(keyOf(maVT)); return m ? { ten: m.ten || m.ma, dvt: m.dvt || '' } : { ten: maVT || '', dvt: '' }; }
+  function moTaGia(db, c, g, vtx) {
+    const vt = tenVatTu(db, c.maVT, vtx);
+    return vt.ten + ': đơn giá ' + fmtMoney(c.donGia) + ' đ, giá thường ' + fmtMoney(Math.round(g.ref)) + ' đ (' + (g.pct > 0 ? 'cao hơn ' : 'thấp hơn ') +
+      Math.abs(g.pct).toLocaleString('vi-VN') + '%; trung vị ' + g.n + ' lần mua' + (g.cungNCC ? ' của NCC này' : '') + ', ngưỡng ' + g.nguong + '%).';
+  }
+  function moTaSoLuong(db, c, s, vtx) {
+    const vt = tenVatTu(db, c.maVT, vtx);
+    const dv = vt.dvt ? ' ' + vt.dvt : '';
+    return vt.ten + ': số lượng ' + fmtQty(c.soLuong) + dv + ', thường ' + (s.lo === s.hi ? fmtQty(s.lo) : fmtQty(s.lo) + ' đến ' + fmtQty(s.hi)) + dv +
+      ' (gấp ' + Math.round(c.soLuong / s.med).toLocaleString('vi-VN') + ' lần trung vị ' + s.n + ' lần mua). Có nhập nhầm số lượng với đơn giá?';
+  }
+  function idSet(v) {
+    if (!v) return new Set();
+    if (v instanceof Set) return v;
+    return new Set((Array.isArray(v) ? v : [v]).map(Number));
+  }
+  function khoaTrungCP(c) { return c.ngay + '|' + keyOf(c.maNCC) + '|' + (keyOf(c.maVT) || normalizeText(c.dienGiai).trim()) + '|' + c.thanhTien; }
+  function khoaTrungTC(e) { return e.ngay + '|' + (keyOf(e.maNCC) || normalizeText(e.noiDung).trim()) + '|' + (e.thu || 0) + '|' + (e.chi || 0); }
+
+  // Kiểm tra các dòng chi phí sắp lưu. lines: [{ ngay, maCT, maNCC, maVT, dienGiai, soLuong, donGia, thanhTien }]
+  // opts: { boQua: id các dòng cũ đang được thay (sửa phiếu), choPhepKhongVT: fn(dòng) → true nếu dòng cũ không có vật tư được giữ }
+  // Trả { loi: [{ dong, cot, msg }], canhBao: [{ dong, loai, cot, msg }] } — dong = vị trí trong lines
+  function kiemTraChiPhi(db, lines, opts) {
+    opts = opts || {};
+    const loi = [];
+    const canhBao = [];
+    const bo = idSet(opts.boQua);
+    const coSo = function (v) { return typeof v === 'number' && isFinite(v); };
+    (lines || []).forEach(function (l, i) {
+      const L = function (cot, msg) { loi.push({ dong: i, cot: cot, msg: msg }); };
+      if (!isISODate(l.ngay)) L('ngay', 'Thiếu ngày');
+      if (!l.maNCC) L('maNCC', 'Thiếu nhà cung cấp');
+      else if (laMaChuaXacDinh(l.maNCC)) L('maNCC', 'Nhà cung cấp "' + l.maNCC + '" là mã chưa xác định: chọn đúng nhà cung cấp');
+      if (!l.maCT) L('maCT', 'Thiếu công trình');
+      else if (laMaChuaXacDinh(l.maCT)) L('maCT', 'Công trình "' + l.maCT + '" là mã chưa xác định: chọn đúng công trình');
+      if (!l.maVT) { if (!(opts.choPhepKhongVT && opts.choPhepKhongVT(l))) L('maVT', 'Thiếu mã vật tư'); }
+      else if (laMaChuaXacDinh(l.maVT)) L('maVT', 'Mã vật tư "' + l.maVT + '" là mã chưa xác định: chọn đúng mã vật tư');
+      if (coSo(l.soLuong) && l.soLuong < 0) L('soLuong', 'Số lượng không được âm');
+      if (coSo(l.donGia) && l.donGia < 0) L('donGia', 'Đơn giá không được âm');
+      if (!(Number(l.thanhTien) > 0)) L('thanhTien', Number(l.thanhTien) < 0 ? 'Thành tiền không được âm' : 'Thành tiền phải lớn hơn 0');
+    });
+    const goc = (db.costs || []).filter(function (c) { return !bo.has(c.id); });
+    const vts = new Set((lines || []).map(function (l) { return keyOf(l.maVT); }).filter(Boolean));
+    const idx = chiSoMua(goc, vts);
+    const vtx = indexBy(db.materials);
+    const daCo = new Map();
+    goc.forEach(function (c) { if (c.maNCC) { const k = khoaTrungCP(c); if (!daCo.has(k)) daCo.set(k, c); } });
+    const trongPhieu = new Map();
+    (lines || []).forEach(function (l, i) {
+      const s = soSanhMua(db, idx, l, false, 0, vtx);
+      if (s.gia) canhBao.push({ dong: i, loai: 'gia', cot: 'donGia', msg: moTaGia(db, l, s.gia, vtx), so: s.gia });
+      if (s.soluong) canhBao.push({ dong: i, loai: 'soluong', cot: 'soLuong', msg: moTaSoLuong(db, l, s.soluong, vtx), so: s.soluong });
+      if (l.maNCC && isISODate(l.ngay) && Number(l.thanhTien) > 0) {
+        const k = khoaTrungCP(l);
+        const c = daCo.get(k);
+        const ten = l.maVT ? tenVatTu(db, l.maVT, vtx).ten : l.dienGiai;
+        if (c) {
+          canhBao.push({ dong: i, loai: 'trung', cot: 'maVT', msg: ten + ': đã có dòng cùng NCC, cùng ngày ' + fmtDate(l.ngay) + ', cùng vật tư, cùng thành tiền ' + fmtMoney(l.thanhTien) + ' đ' +
+            (c.soPhieu ? ' (phiếu ' + c.soPhieu + ')' : '') + (isDraft(c) ? ' — dòng đó đang là nháp' : '') + '.' });
+        } else if (trongPhieu.has(k)) {
+          canhBao.push({ dong: i, loai: 'trung', cot: 'maVT', msg: ten + ': giống hệt dòng ' + (trongPhieu.get(k) + 1) + ' của phiếu này (cùng vật tư, cùng thành tiền ' + fmtMoney(l.thanhTien) + ' đ).' });
+        }
+        if (!trongPhieu.has(k)) trongPhieu.set(k, i);
+      }
+    });
+    return { loi: loi, canhBao: canhBao };
+  }
+
+  // NCC có công nợ (chi phí / số dư đầu kỳ) và các cặp NCC|công trình hợp lệ — dùng chung cho Cần xử lý và kiểm tra phiếu chi
+  function capCongNo(P) {
+    const soDu = P.soDuDauKy || [];
+    return {
+      nccCoCP: new Set((P.costs || []).map(function (c) { return keyOf(c.maNCC); }).concat(soDu.map(function (r) { return keyOf(r.maNCC); })).filter(Boolean)),
+      cap: new Set((P.costs || []).map(function (c) { return keyOf(c.maNCC) + '|' + keyOf(c.maCT); })
+        .concat(soDu.map(function (r) { return keyOf(r.maNCC) + '|' + keyOf(r.maDuAn); }))
+        .concat((P.extPayments || []).map(function (r) { return keyOf(r.maNCC) + '|' + keyOf(r.maDuAn); })))
+    };
+  }
+
+  // Kiểm tra các dòng thu / chi sắp lưu (một phiếu). rows: [{ ngay, soPhieu, maNCC, maDuAn, noiDung, thu, chi, trangThai }]
+  // opts: { boQua: id các dòng đang sửa (không tính vào công nợ / trùng) }. Không có lỗi chặn cứng ở đây (giao diện tự bắt buộc NCC, công trình).
+  function kiemTraThuChi(db, rows, opts) {
+    opts = opts || {};
+    const bo = idSet(opts.boQua);
+    const canhBao = [];
+    const goc = Object.assign({}, db, { entries: (db.entries || []).filter(function (e) { return !bo.has(e.id); }) });
+    const P = postedDb(goc);
+    const cc = capCongNo(P);
+    const sup = indexBy(db.suppliers);
+    const tenNCC = function (ma) { const s = sup.get(keyOf(ma)); return s ? s.ten : ma; };
+    const noTai = new Map();
+    const conNo = function (ncc, ct) {
+      if (!noTai.has(keyOf(ct))) noTai.set(keyOf(ct), supplierDebt(P, { ct: ct }).rows);
+      const r = noTai.get(keyOf(ct)).find(function (x) { return keyOf(x.ma) === keyOf(ncc); });
+      return r ? r.conLai : 0;
+    };
+    const daTraTrongPhieu = new Map();
+    const daCo = new Map();
+    goc.entries.forEach(function (e) { if (e.thu > 0 || e.chi > 0) { const k = khoaTrungTC(e); if (!daCo.has(k)) daCo.set(k, e); } });
+    const trongPhieu = new Map();
+    let soMoi = '';
+    (rows || []).forEach(function (r, i) {
+      const tra = (r.chi || 0) - (r.thu || 0);
+      if (tra > 0 && r.maNCC && cc.nccCoCP.has(keyOf(r.maNCC)) && r.maDuAn) {
+        const kp = keyOf(r.maNCC) + '|' + keyOf(r.maDuAn);
+        if (!cc.cap.has(kp)) {
+          canhBao.push({ dong: i, loai: 'saict', cot: 'maDuAn', msg: tenNCC(r.maNCC) + ' không có chi phí nào ở công trình ' + r.maDuAn + ' mà phiếu trả ' + fmtMoney(tra) + ' đ cho công trình này. Có chọn nhầm công trình?' });
+        } else {
+          const no = conNo(r.maNCC, r.maDuAn);
+          const cong = (daTraTrongPhieu.get(kp) || 0) + tra;
+          daTraTrongPhieu.set(kp, cong);
+          if (cong > Math.max(0, no)) {
+            canhBao.push({ dong: i, loai: 'travuot', cot: 'chi', so: { conNo: no, tra: cong },
+              msg: 'Trả ' + tenNCC(r.maNCC) + ' ' + fmtMoney(cong) + ' đ ở công trình ' + r.maDuAn + ' nhưng ' +
+                (no > 0 ? 'chỉ còn nợ ' + fmtMoney(no) + ' đ (vượt ' + fmtMoney(cong - no) + ' đ).' : no < 0 ? 'NCC đang được ứng dư ' + fmtMoney(-no) + ' đ, không còn nợ.' : 'không còn nợ đồng nào (đã tất toán).') });
+          }
+        }
+      }
+      if ((r.thu > 0 || r.chi > 0) && isISODate(r.ngay)) {
+        const k = khoaTrungTC(r);
+        const e = daCo.get(k);
+        if (e) {
+          canhBao.push({ dong: i, loai: 'trung', cot: r.chi > 0 ? 'chi' : 'thu', msg: 'Đã có khoản ' + (r.chi > 0 ? 'chi ' + fmtMoney(r.chi) : 'thu ' + fmtMoney(r.thu)) + ' đ ngày ' + fmtDate(r.ngay) +
+            (r.maNCC ? ' cho ' + tenNCC(r.maNCC) : '') + (e.soPhieu ? ' (phiếu ' + e.soPhieu + ')' : '') + (isDraft(e) ? ' — dòng đó đang là nháp' : '') + '.' });
+        } else if (trongPhieu.has(k)) {
+          canhBao.push({ dong: i, loai: 'trung', cot: 'chi', msg: 'Giống hệt dòng ' + (trongPhieu.get(k) + 1) + ' của phiếu này.' });
+        }
+        if (!trongPhieu.has(k)) trongPhieu.set(k, i);
+      }
+      if (r.chi > 0 && !String(r.soPhieu || '').trim() && r.trangThai !== 'nhap' && isISODate(r.ngay)) {
+        if (!soMoi) soMoi = soChungTuTiep(db, 'chi', r.ngay).soPhieu;
+        if (!canhBao.some(function (x) { return x.loai === 'sophieu'; })) canhBao.push({ dong: i, loai: 'sophieu', cot: 'soPhieu', so: { soMoi: soMoi }, msg: 'Phiếu chi chưa có số phiếu: phần mềm tự cấp số ' + soMoi + ' khi lưu.' });
+      }
+    });
+    return { loi: [], canhBao: canhBao };
+  }
+
+  // Cảnh báo chưa được xác nhận: bỏ thông báo (sophieu), bỏ loại dòng đã xác nhận (line.xacNhan.loai) hoặc có trong daXem [{ dong, loai }]
+  function canhBaoChuaXacNhan(canhBao, lines, daXem) {
+    const xem = new Set((daXem || []).map(function (x) { return x.dong + '|' + x.loai; }));
+    return (canhBao || []).filter(function (w) {
+      if (CANH_BAO_XAC_NHAN.indexOf(w.loai) < 0) return false;
+      if (xem.has(w.dong + '|' + w.loai)) return false;
+      const xn = lines && lines[w.dong] && lines[w.dong].xacNhan;
+      return !(xn && Array.isArray(xn.loai) && xn.loai.indexOf(w.loai) >= 0);
+    });
+  }
+  function daXacNhan(rec, loai) { return !!(rec && rec.xacNhan && Array.isArray(rec.xacNhan.loai) && rec.xacNhan.loai.indexOf(loai) >= 0); }
+
   /* ---------------- Kiểm tra bất thường ("Cần xử lý") ---------------- */
 
   const ANOMALY_TYPES = {
     trung: 'Nghi trùng',
     gia: 'Đơn giá lệch nhiều so với giá thường mua',
+    soluong: 'Số lượng bất thường so với các lần mua trước',
     ngay: 'Ngày bất thường',
     vt: 'Vật tư chưa xác định / chưa phân loại',
     thieu: 'Thiếu hạng mục hoặc mã chưa có trong danh mục',
@@ -1777,7 +2025,7 @@
     thuchi: 'Sổ thu chi cần xem lại',
     chiphi: 'Sổ chi phí cần xem lại'
   };
-  const ANOMALY_DEFAULTS = { nguongLechGia: 30, soNgayNhapTon: 7, soNgayTuongLai: 7, soNgayLechNhap: 180, soNgayNoLau: 90, nguongChiLon: 5000000 };
+  const ANOMALY_DEFAULTS = { nguongLechGia: 30, heSoSoLuong: 10, soNgayNhapTon: 7, soNgayTuongLai: 7, soNgayLechNhap: 180, soNgayNoLau: 90, nguongChiLon: 5000000 };
 
   function addDays(iso, n) {
     const d = new Date(iso + 'T00:00:00Z');
@@ -1795,7 +2043,8 @@
     const ignored = opts.ignored || db.ignoredWarnings || {};
     const items = [];
     const x = costIndexes(db);
-    const push = function (it) { it.ignored = !!ignored[it.key]; items.push(it); };
+    // xn: xác nhận "Vẫn lưu" ở dòng (cùng loại cảnh báo) → không tính là việc cần xử lý, xem lại được bằng bộ lọc "Dòng đã xác nhận lệch"
+    const push = function (it, xn) { it.ignored = !!ignored[it.key]; if (xn) it.daXacNhan = xn; items.push(it); };
     const ent = db.entries || [];
     const costs = db.costs || [];
     const moneyTxt = function (n) { return fmtMoney(n) + ' đ'; };
@@ -1820,6 +2069,8 @@
       const isCost = k.charAt(0) === 'c';
       const ids = list.map(function (r) { return r.id; }).sort(function (a, b) { return a - b; });
       const r0 = list[0];
+      // đã xác nhận "Vẫn lưu" nghi trùng: chỉ còn tối đa một dòng chưa xác nhận (dòng gốc) thì không báo nữa
+      const xnTrung = list.filter(function (r) { return daXacNhan(r, 'trung'); });
       push({
         key: 'trung:' + (isCost ? 'c' : 'e') + ':' + ids.join(','), loai: 'trung', ngay: r0.ngay, soTien: isCost ? r0.thanhTien : (r0.chi || r0.thu),
         tieuDe: list.length + (isCost ? ' dòng chi phí' : ' dòng sổ thu chi') + ' giống nhau ngày ' + fmtDate(r0.ngay),
@@ -1827,43 +2078,36 @@
           : (r0.noiDung || '') + (r0.maNCC ? ' · ' + nccName(r0.maNCC) : '') + ' · ' + moneyTxt(r0.chi || r0.thu) + ' mỗi dòng') +
           (isCost && new Set(list.map(function (c) { return c.phieuId; })).size > 1 ? ' · ở ' + new Set(list.map(function (c) { return c.phieuId; })).size + ' phiếu khác nhau' : ''),
         target: { kind: isCost ? 'costs' : 'entries', id: ids[ids.length - 1], ids: ids, phieuId: r0.phieuId }
-      });
+      }, xnTrung.length && list.length - xnTrung.length <= 1 ? xnTrung[xnTrung.length - 1].xacNhan : null);
     });
 
-    // (b) đơn giá lệch nhiều so với lần mua trước cùng vật tư + NCC (bỏ các mã chung "XX-..." như XX-KHAC)
-    const byVtNcc = new Map();
+    // (b) đơn giá lệch giá thường mua / số lượng bất thường — cùng một lõi với pop-up khi nhập (soSanhMua):
+    //     giá so với trung vị các lần mua KHÁC của cùng vật tư (ưu tiên cùng NCC; bỏ mã chung "XX-..." và dòng theo khoản),
+    //     ngưỡng riêng của vật tư nếu có; số lượng lớn hơn heSoSoLuong lần trung vị.
+    //     Chỉ có 2 lần mua cùng NCC thì chỉ báo lần sau (so với lần trước), như trước đây.
+    const idxMua = chiSoMua(costs);
+    const vtx = indexBy(db.materials);
+    const dauTien = new Map();
+    costs.slice().sort(compareEntries).forEach(function (c) { const k = keyOf(c.maVT) + '|' + keyOf(c.maNCC); if (dongSoSanhDuoc(c) && !dauTien.has(k)) dauTien.set(k, c.id); });
     costs.forEach(function (c) {
-      if (!c.maVT || /^xx-/i.test(String(c.maVT).trim()) || !(c.donGia > 0)) return;
-      const k = keyOf(c.maVT) + '|' + keyOf(c.maNCC);
-      if (!byVtNcc.has(k)) byVtNcc.set(k, []);
-      byVtNcc.get(k).push(c);
-    });
-    // So với giá "thường gặp": từ 3 lần mua trở lên lấy trung vị các lần mua khác (không bị kéo lệch bởi chính dòng sai);
-    // chỉ có 2 lần thì so lần sau với lần trước.
-    byVtNcc.forEach(function (list) {
-      list.sort(compareEntries);
-      const prices = list.map(function (c) { return c.donGia; });
-      for (let i = 0; i < list.length; i++) {
-        const c = list[i];
-        let ref;
-        let refTxt;
-        if (list.length >= 3) {
-          ref = median(prices.slice(0, i).concat(prices.slice(i + 1)));
-          refTxt = 'Giá thường gặp (trung vị ' + (list.length - 1) + ' lần mua khác): ' + fmtMoney(Math.round(ref));
-        } else if (i > 0) {
-          ref = list[i - 1].donGia;
-          refTxt = 'Lần mua trước ' + fmtDate(list[i - 1].ngay) + ': ' + fmtMoney(ref);
-        } else continue;
-        if (!(ref > 0)) continue;
-        const r = c.donGia / ref;
-        if (Math.abs(r - 1) <= nguong + 1e-9) continue;
-        const pct = Math.round((r - 1) * 100);
+      const s = soSanhMua(db, idxMua, c, true, opts.nguongLechGia, vtx);
+      const g = s.gia;
+      if (g && !(g.cungNCC && g.n === 1 && dauTien.get(keyOf(c.maVT) + '|' + keyOf(c.maNCC)) === c.id)) {
         push({
           key: 'gia:' + c.id + ':' + c.donGia, loai: 'gia', ngay: c.ngay, soTien: c.thanhTien,
-          tieuDe: c.maVT + ' ngày ' + fmtDate(c.ngay) + ' giá ' + fmtMoney(c.donGia) + ' — ' + (pct > 0 ? 'cao hơn ' : 'thấp hơn ') + Math.abs(pct).toLocaleString('vi-VN') + '%',
-          chiTiet: refTxt + ' · ' + nccName(c.maNCC) + ' · ngưỡng ' + Math.round(nguong * 100) + '%',
+          tieuDe: c.maVT + ' ngày ' + fmtDate(c.ngay) + ' giá ' + fmtMoney(c.donGia) + ' — ' + (g.pct > 0 ? 'cao hơn ' : 'thấp hơn ') + Math.abs(g.pct).toLocaleString('vi-VN') + '%',
+          chiTiet: (g.n === 1 ? 'Lần mua khác' : 'Giá thường gặp (trung vị ' + g.n + ' lần mua khác' + (g.cungNCC ? '' : ', mọi NCC') + ')') + ': ' + fmtMoney(Math.round(g.ref)) +
+            ' · ' + nccName(c.maNCC) + ' · ngưỡng ' + g.nguong + '%',
           target: { kind: 'costs', id: c.id, phieuId: c.phieuId }
-        });
+        }, daXacNhan(c, 'gia') ? c.xacNhan : null);
+      }
+      if (s.soluong) {
+        push({
+          key: 'soluong:' + c.id + ':' + c.soLuong, loai: 'soluong', ngay: c.ngay, soTien: c.thanhTien,
+          tieuDe: c.maVT + ' ngày ' + fmtDate(c.ngay) + ' số lượng ' + fmtQty(c.soLuong) + ' — gấp ' + Math.round(c.soLuong / s.soluong.med).toLocaleString('vi-VN') + ' lần bình thường',
+          chiTiet: moTaSoLuong(db, c, s.soluong, vtx) + ' · ' + nccName(c.maNCC),
+          target: { kind: 'costs', id: c.id, phieuId: c.phieuId }
+        }, daXacNhan(c, 'soluong') ? c.xacNhan : null);
       }
     });
 
@@ -1983,10 +2227,9 @@
     const P = postedDb(db);
     // NCC có công nợ (chi phí hoặc số dư đầu kỳ) và các cặp NCC|công trình hợp lệ (chi phí, số dư đầu kỳ, khoản trả ngoài quỹ)
     const soDu = db.soDuDauKy || [];
-    const nccCoCP = new Set(P.costs.map(function (c) { return keyOf(c.maNCC); }).concat(soDu.map(function (r) { return keyOf(r.maNCC); })).filter(Boolean));
-    const capCP = new Set(P.costs.map(function (c) { return keyOf(c.maNCC) + '|' + keyOf(c.maCT); })
-      .concat(soDu.map(function (r) { return keyOf(r.maNCC) + '|' + keyOf(r.maDuAn); }))
-      .concat((P.extPayments || []).map(function (r) { return keyOf(r.maNCC) + '|' + keyOf(r.maDuAn); })));
+    const ccn = capCongNo(P); // cùng hàm với kiểm tra phiếu chi khi nhập (kiemTraThuChi)
+    const nccCoCP = ccn.nccCoCP;
+    const capCP = ccn.cap;
     const ctName = function (ma) { const p = x.p.get(keyOf(ma)); return p ? ma + ' – ' + p.ten : ma; };
     P.entries.forEach(function (e) {
       const tra = (e.chi || 0) - (e.thu || 0);
@@ -1998,8 +2241,19 @@
       } else if (!capCP.has(keyOf(e.maNCC) + '|' + keyOf(e.maDuAn))) {
         push({ key: 'congno:saict:' + e.id + ':' + keyOf(e.maDuAn), loai: 'congno', ngay: e.ngay, soTien: tra,
           tieuDe: 'Trả ' + nccName(e.maNCC) + ' cho công trình ' + e.maDuAn + ' nhưng NCC này không có chi phí ở công trình đó',
-          chiTiet: (e.soPhieu ? e.soPhieu + ' · ' : '') + (e.noiDung || '') + ' · ' + moneyTxt(tra) + ' — có ghi nhầm công trình?', target: { kind: 'entries', id: e.id } });
+          chiTiet: (e.soPhieu ? e.soPhieu + ' · ' : '') + (e.noiDung || '') + ' · ' + moneyTxt(tra) + ' — có ghi nhầm công trình?', target: { kind: 'entries', id: e.id } },
+        daXacNhan(e, 'saict') ? e.xacNhan : null);
       }
+    });
+    // khoản trả vượt đã xác nhận "Vẫn lưu" theo NCC: phần ứng dư không vượt quá tổng các khoản đó thì không báo lại
+    const traVuotXN = new Map();
+    P.entries.forEach(function (e) {
+      if (!daXacNhan(e, 'travuot') || !e.maNCC) return;
+      const k = keyOf(e.maNCC);
+      const t = traVuotXN.get(k) || { tien: 0, xn: null };
+      t.tien += Math.max(0, (e.chi || 0) - (e.thu || 0));
+      t.xn = e.xacNhan;
+      traVuotXN.set(k, t);
     });
     const soNgayNo = Number(st.soNgayNoLau) || ANOMALY_DEFAULTS.soNgayNoLau;
     const noLau = addDays(today, -soNgayNo);
@@ -2022,7 +2276,8 @@
       if (r.conLai < 0) {
         push({ key: 'congno:ungdu:' + keyOf(r.ma) + ':' + r.conLai, loai: 'congno', ngay: '', soTien: -r.conLai,
           tieuDe: 'Đã trả ' + nccName(r.ma) + ' nhiều hơn chi phí ' + moneyTxt(-r.conLai) + ' (Dư Nợ)',
-          chiTiet: 'Chi phí ' + moneyTxt(r.phatSinh + (r.dauKy || 0)) + ', đã trả ' + moneyTxt(r.daTra) + ' — thiếu phiếu nhập chi phí, hay trả nhầm / ghi trùng?', target: { kind: 'ncc', ma: r.ma } });
+          chiTiet: 'Chi phí ' + moneyTxt(r.phatSinh + (r.dauKy || 0)) + ', đã trả ' + moneyTxt(r.daTra) + ' — thiếu phiếu nhập chi phí, hay trả nhầm / ghi trùng?', target: { kind: 'ncc', ma: r.ma } },
+        traVuotXN.has(keyOf(r.ma)) && traVuotXN.get(keyOf(r.ma)).tien >= -r.conLai ? traVuotXN.get(keyOf(r.ma)).xn : null);
         return;
       }
       if (!(r.conLai > 0)) return;
@@ -2104,8 +2359,8 @@
     const counts = {};
     let open = 0;
     Object.keys(ANOMALY_TYPES).forEach(function (t) { counts[t] = 0; });
-    items.forEach(function (it) { if (!it.ignored) { counts[it.loai]++; open++; } });
-    return { items: items, counts: counts, open: open };
+    items.forEach(function (it) { if (!it.ignored && !it.daXacNhan) { counts[it.loai]++; open++; } });
+    return { items: items, counts: counts, open: open, soXacNhan: items.filter(function (it) { return it.daXacNhan; }).length };
   }
 
   // Tồn quỹ theo sổ (chỉ dòng đã ghi sổ) tính đến hết ngày
@@ -2132,6 +2387,17 @@
     ANOMALY_TYPES: ANOMALY_TYPES,
     ANOMALY_DEFAULTS: ANOMALY_DEFAULTS,
     anomalies: anomalies,
+    CANH_BAO_NHAP: CANH_BAO_NHAP,
+    CANH_BAO_XAC_NHAN: CANH_BAO_XAC_NHAN,
+    NHAP_DEFAULTS: NHAP_DEFAULTS,
+    laMaChuaXacDinh: laMaChuaXacDinh,
+    chiSoMua: chiSoMua,
+    soSanhMua: soSanhMua,
+    kiemTraChiPhi: kiemTraChiPhi,
+    kiemTraThuChi: kiemTraThuChi,
+    canhBaoChuaXacNhan: canhBaoChuaXacNhan,
+    daXacNhan: daXacNhan,
+    capCongNo: capCongNo,
     cashBalanceAt: cashBalanceAt,
     docSo: docSo,
     docTienBangChu: docTienBangChu,

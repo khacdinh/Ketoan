@@ -5,6 +5,7 @@ import { S, datalists, resolveCode, projectByCode, supplierByCode } from './stat
 import { openHistory } from './views/control.js';
 import { attachBlock, bindAttach, pendingBlock, bindPending, pendingFiles, clearPending, uploadFiles } from './attach.js';
 import { tenNguoi } from './auth.js';
+import { luuCoCanhBao } from './canhbao.js';
 
 const KT = window.KT;
 
@@ -121,6 +122,7 @@ function mountEntryForm(root, entry, opts, pageKey) {
     '<label class="field"><span class="label">Nhà cung cấp, đối tượng <b class="req">*</b></span><input name="maNCC" class="input" list="dl-suppliers" value="' + esc(e.maNCC) + '" placeholder="Gõ mã hoặc tên">' +
     '<span class="hint" id="ncc-hint"></span></label>' +
     '<label class="field"><span class="label">Người nhận, người nộp</span><input name="nguoiNhan" class="input" value="' + esc(e.nguoiNhan) + '" placeholder="Để trống thì lấy theo nhà cung cấp khi in"></label>' +
+    '<div class="col-span-2 max-sm:col-span-1" id="ncc-cong-no" hidden></div>' +
     '<label class="field col-span-2 max-sm:col-span-1"><span class="label">Ghi chú</span><input name="ghiChu" class="input" value="' + esc(e.ghiChu) + '"></label>' +
     '<section class="sheet col-span-2 overflow-hidden max-sm:col-span-1" aria-labelledby="h-dong-phieu">' +
     '<div class="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-rule px-4 py-2"><h3 id="h-dong-phieu" class="sheet-title">Các dòng của phiếu</h3>' +
@@ -195,6 +197,7 @@ function mountEntryForm(root, entry, opts, pageKey) {
         x.hidden = !(loai === 'ca-hai' || x.dataset.show === loai);
       });
       rows().forEach(daHint); // cảnh báo NCC / công trình chỉ áp cho khoản chi
+      veCongNoCT(); // bảng công nợ theo công trình chỉ hiện cho khoản chi
       tuDanhSo();
       updateSoHint();
       tong();
@@ -216,6 +219,42 @@ function mountEntryForm(root, entry, opts, pageKey) {
         else setHint(h, 'Chưa có trong danh mục. <a href="#" data-act="add-supplier">Thêm nhà cung cấp này</a>', 'hint bad');
       }
       rows().forEach(daHint); // công nợ tại từng công trình phụ thuộc nhà cung cấp
+      veCongNoCT();
+    }
+    // Công nợ theo công trình của NCC đang chọn (còn phải trả / ứng dư), không tính các dòng đang sửa của chính phiếu này
+    function congNoCT(ma) {
+      const kq = KT.supplierDebtByProject(viewKhongGomDangSua(), { ncc: [ma] });
+      return kq.groups.map((g) => ({ ma: g.ma, ten: g.ten, cuoi: g.tong.cuoiKy })).filter((x) => x.cuoi !== 0)
+        .concat(kq.chuaGan && kq.chuaGan.tong.cuoiKy ? [{ ma: '', ten: 'Chưa gán công trình', cuoi: kq.chuaGan.tong.cuoiKy }] : []);
+    }
+    function veCongNoCT() {
+      const box = $('#ncc-cong-no', el);
+      if (!box) return;
+      const ma = resolveCode(S.db.suppliers, get('maNCC').value);
+      const sup = ma ? supplierByCode(ma) : null;
+      const ds = sup && loai !== 'thu' ? congNoCT(sup.ma) : [];
+      const html = ds.length ? '<section class="sheet overflow-hidden" aria-labelledby="h-cn-ct"><div class="flex flex-wrap items-center gap-x-3 border-b border-rule px-4 py-2">' +
+        '<h3 id="h-cn-ct" class="sheet-title">Công nợ theo công trình · ' + esc(sup.ten) + '</h3><span class="text-[12px] text-ink-3">Bấm một dòng để ghi khoản trả cho công trình đó</span></div>' +
+        '<table class="ledger"><thead><tr><th>Công trình</th><th class="num money">Còn phải trả</th><th class="num money">Ứng dư</th></tr></thead><tbody>' +
+        ds.map((x) => '<tr' + (x.ma ? ' class="cursor-pointer" data-chon-ct="' + esc(x.ma) + '" tabindex="0" title="Ghi khoản trả cho ' + esc(x.ma) + '"' : '') + '><td><b class="font-semibold">' + esc(x.ma || '—') + '</b> <span class="text-ink-2">' + esc(x.ten || '') + '</span></td>' +
+          '<td class="num money">' + (x.cuoi > 0 ? money(x.cuoi) : '') + '</td><td class="num money text-caution">' + (x.cuoi < 0 ? money(-x.cuoi) : '') + '</td></tr>').join('') +
+        '</tbody></table></section>' : '';
+      if (box.dataset.src !== html) { box.innerHTML = html; box.dataset.src = html; }
+      box.hidden = !html;
+    }
+    // chọn NCC (phiếu chi mới): dòng đầu còn trống công trình thì gợi ý sẵn công trình đang còn nợ nhiều nhất
+    function goiYCongTrinh() {
+      if (isEdit || lockedRec || loai === 'thu') return;
+      const ma = resolveCode(S.db.suppliers, get('maNCC').value);
+      if (!ma || !supplierByCode(ma)) return;
+      const trs = rows();
+      const o = cell(trs[0], 'maDuAn');
+      if (o.value.trim() && o.dataset.goiY !== '1') return;
+      const no = congNoCT(ma).filter((x) => x.ma && x.cuoi > 0).sort((a, b) => b.cuoi - a.cuoi)[0];
+      if (!no) { if (o.dataset.goiY === '1') { o.value = ''; delete o.dataset.goiY; daHint(trs[0]); } return; }
+      o.value = no.ma;
+      o.dataset.goiY = '1';
+      daHint(trs[0]);
     }
     // đang sửa thì không tính các dòng của chính phiếu này vào công nợ
     const viewKhongGomDangSua = () => {
@@ -247,6 +286,7 @@ function mountEntryForm(root, entry, opts, pageKey) {
         const d = KT.debtOf(viewKhongGomDangSua(), ncc, found.ma);
         if (d && d.soDongCP && d.conLai > 0) t += '<br><span class="text-ink-2">NCC còn nợ tại đây: <b class="font-semibold tabular-nums">' + money(d.conLai) + ' đ</b></span>';
       }
+      if (input.dataset.goiY === '1') t += '<br><span class="text-ink-3" data-goi-y-ct>Gợi ý: công trình NCC đang còn nợ nhiều nhất — đổi nếu khác</span>';
       // khoản chi cho NCC mà NCC chưa có chi phí ở công trình này: dễ là chọn nhầm công trình (hoặc chưa nhập phiếu chi phí)
       if (loai !== 'thu' && ncc && supplierByCode(ncc) && nccLechCT(ncc, found.ma)) {
         t += '<br><span class="text-caution" data-lech-ct>' + icon('warnTri', 'mr-1 align-[-2px]') + 'NCC này chưa có chi phí ở công trình này — kiểm tra lại công trình</span>';
@@ -338,7 +378,23 @@ function mountEntryForm(root, entry, opts, pageKey) {
     });
 
     get('maNCC').addEventListener('input', nccHint);
-    get('maNCC').addEventListener('change', () => { get('maNCC').value = resolveCode(S.db.suppliers, get('maNCC').value); nccHint(); });
+    get('maNCC').addEventListener('change', () => { get('maNCC').value = resolveCode(S.db.suppliers, get('maNCC').value); goiYCongTrinh(); nccHint(); });
+    // người dùng tự gõ công trình: thôi coi là gợi ý
+    el.addEventListener('input', (ev) => { if (ev.target.dataset && ev.target.dataset.c === 'maDuAn') delete ev.target.dataset.goiY; }, true);
+    // bấm một dòng của bảng công nợ theo công trình: ghi công trình đó vào dòng đang trống (hoặc dòng đầu nếu phiếu một dòng)
+    const chonCT = (ma) => {
+      const trs = rows();
+      let tr = trs.find((x) => !cell(x, 'maDuAn').value.trim() || cell(x, 'maDuAn').dataset.goiY === '1');
+      if (!tr) { if (trs.length === 1) tr = trs[0]; else { themDong(); tr = rows()[rows().length - 1]; } }
+      const o = cell(tr, 'maDuAn');
+      o.value = ma;
+      delete o.dataset.goiY;
+      daHint(tr);
+      nccHint();
+      focusInput(cell(tr, loai === 'thu' ? 'thu' : 'chi'));
+    };
+    el.addEventListener('click', (ev) => { const r = ev.target.closest('[data-chon-ct]'); if (r) chonCT(r.dataset.chonCt); });
+    el.addEventListener('keydown', (ev) => { const r = ev.target.closest && ev.target.closest('[data-chon-ct]'); if (r && (ev.key === 'Enter' || ev.key === ' ')) { ev.preventDefault(); ev.stopPropagation(); chonCT(r.dataset.chonCt); } }, true);
 
     function updateSoHint() {
       const h = $('#so-hint', el);
@@ -475,23 +531,16 @@ function mountEntryForm(root, entry, opts, pageKey) {
         lines.push(Object.assign({}, chung, {
           id: goc && goc.id ? goc.id : undefined,
           maDuAn, maVT, noiDung, thu, chi,
+          xacNhan: goc && goc.xacNhan ? goc.xacNhan : undefined,
           nguoiNhan: goc && !dirty.nguoiNhan ? goc.nguoiNhan || '' : nguoiNhan,
           ghiChu: goc && !dirty.ghiChu ? goc.ghiChu || '' : ghiChu
         }));
       }
-      // khoản chi cho NCC ở công trình mà NCC chưa có chi phí: hỏi lại (không chặn — có thể là tạm ứng trước khi nhập chi phí)
-      const lech = lines.map((l, i) => [l, i]).filter(([l]) => (l.chi || 0) > (l.thu || 0) && nccLechCT(chung.maNCC, l.maDuAn));
-      if (lech.length) {
-        const sup = supplierByCode(chung.maNCC);
-        const ok = await confirmDialog({
-          title: 'Nhà cung cấp chưa có chi phí ở công trình này',
-          html: '<b class="text-ink">' + esc(sup ? sup.ten : chung.maNCC) + '</b> chưa có phiếu nhập chi phí nào ở ' +
-            lech.map(([l, i]) => '<b class="text-ink">' + esc(l.maDuAn) + '</b>' + (trs.length > 1 ? ' (dòng ' + (trs.indexOf(dung[i]) + 1) + ')' : '')).join(', ') + '.' +
-            '<p class="mt-2 text-[13px] text-ink-3">Có thể đã chọn nhầm công trình, hoặc chưa nhập phiếu chi phí của NCC này. Khoản trả sẽ làm NCC “ứng dư” ở công trình đó cho tới khi có chi phí.</p>',
-          okText: 'Vẫn ghi', cancelText: 'Xem lại'
-        });
-        if (!ok) { const tr = dung[lech[0][1]]; if (tr) focusInput(cell(tr, 'maDuAn')); return; }
-      }
+      // Cảnh báo khi nhập (kiểm tra chung với server, shared.js): trả cho công trình NCC không có chi phí, trả vượt số còn nợ, nghi trùng,
+      // phiếu chi chưa có số (tự cấp khi lưu). Gom tất cả vào một pop-up: Sửa lại (về ô có vấn đề) / Vẫn lưu (ghi lý do vào dòng).
+      const boQua = dongCu.map((x) => x.id).concat(xoaIds);
+      const kq = KT.kiemTraThuChi(S.all, lines, { boQua });
+      const COT_O = { maDuAn: 'maDuAn', chi: 'chi', thu: 'thu' };
       // một dòng thì giữ cách ghi cũ (một lệnh thêm / sửa); nhiều dòng hoặc có dòng bị bỏ thì ghi cả phiếu trong một lần
       const viaPhieu = lines.length > 1 || xoaIds.length > 0 || (isEdit && lines.length === 1 && !lines[0].id);
       saving = true;
@@ -499,11 +548,16 @@ function mountEntryForm(root, entry, opts, pageKey) {
       const done = busy(btn, isEdit || asDraft ? 'Đang lưu…' : 'Đang ghi…');
       try {
         let idDau;
-        if (viaPhieu) {
-          const r = await api('POST', '/api/entries/phieu', { rows: lines, xoa: xoaIds });
-          idDau = r.ids && r.ids[0];
-        } else if (isEdit) { await api('PUT', '/api/entries/' + e.id, lines[0]); idDau = e.id; }
-        else { const r = await api('POST', '/api/entries', lines[0]); idDau = r.id; }
+        const r = await luuCoCanhBao({
+          body: viaPhieu ? { rows: lines, xoa: xoaIds } : lines[0], dongs: lines, canhBaoTruoc: kq.canhBao,
+          tieuDe: 'Phiếu ' + (loai === 'thu' ? 'thu' : 'chi') + ' có điểm cần kiểm tra lại',
+          nhanDong: (d) => (lines.length > 1 ? 'Dòng ' + (trs.indexOf(dung[d]) + 1) + ' · ' : '') + (lines[d] ? lines[d].maDuAn + ' · ' + money(lines[d].chi || lines[d].thu) + ' đ' : ''),
+          onSuaLai: (w) => { const tr = w && dung[w.dong]; if (tr && COT_O[w.cot]) fail(cell(tr, COT_O[w.cot]), (lines.length > 1 ? 'Dòng ' + (trs.indexOf(tr) + 1) + ': ' : '') + w.msg); },
+          goi: (b) => (viaPhieu ? api('POST', '/api/entries/phieu', b) : isEdit ? api('PUT', '/api/entries/' + e.id, b) : api('POST', '/api/entries', b))
+        });
+        if (!r) return; // Sửa lại
+        idDau = viaPhieu ? r.ids && r.ids[0] : isEdit ? e.id : r.id;
+        if (r.soPhieu) toast('Phiếu chi chưa có số: đã tự cấp số ' + r.soPhieu);
         if (!isEdit) {
           const cho = pendingFiles(choKey);
           if (cho.length && idDau) {

@@ -116,7 +116,7 @@ test('S2.3 file .db của phiên bản phần mềm mới hơn: từ chối, kh�
   const dir = sqliteDir();
   const f = path.join(dir, 'ketoan.db');
   const c = new DatabaseSync(f);
-  c.exec('PRAGMA user_version = 9');
+  c.exec('PRAGMA user_version = ' + (require('../lib/db').DB_VERSION + 1));
   c.close();
   const before = fs.readFileSync(f);
   const srv = await startServer({ data: dir });
