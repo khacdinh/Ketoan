@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
 const { KT, startServer, readJsonFile, orphanErrors } = require('./helpers');
-const { SKIP, openPage, settle, num, pick, chonCongTrinh, chonKy } = require('./ui-helpers');
+const { SKIP, openPage, settle, num, pick, chonCongTrinh, chonKy, dienBatBuoc } = require('./ui-helpers');
 
 const V2 = path.join(__dirname, 'fixtures', 'ketoan-v2-hien-tai.json');
 const key = (s) => String(s || '').trim().toLowerCase();
@@ -19,6 +19,8 @@ async function seed(srv) {
   const hm = (t) => db.costItems.find((i) => i.ten === t).ma;
   await srv.ok('POST', '/api/materials', { ma: 'XM', ten: 'Xi măng', dvt: 'bao', maHM: hm('Vật tư VLXD') });
   await srv.ok('POST', '/api/materials', { ma: 'CAT', ten: 'Cát xây', dvt: 'm3', maHM: hm('Vật tư VLXD') });
+  // hạng mục (và nhóm) của dòng chi phí lấy theo vật tư, nên nhân công / khoán cũng phải là vật tư gắn hạng mục
+  await srv.ok('POST', '/api/materials', { ma: 'NC', ten: 'Nhân công thợ nề', dvt: 'công', maHM: hm('Nhân công thợ nề') });
   return hm;
 }
 
@@ -37,19 +39,19 @@ test('F1 phiếu nhập chi phí: nhập toàn bộ bằng bàn phím (Enter san
     assert.ok((await active(page)).cls.includes('date-text'), 'tiêu điểm phải ở ô Ngày');
     await page.keyboard.press('Control+A'); await type(page, '15/9'); await page.keyboard.press('Tab');
     assert.equal(await page.inputValue('#cp-head input[name=ngay]'), new Date().getFullYear() + '-09-15');
-    assert.equal((await active(page)).name, 'maCT', 'Tab từ ngày sang công trình');
-    await type(page, 'CT1'); await page.keyboard.press('Enter');
-    assert.equal((await active(page)).name, 'maNha');
-    assert.match(await page.$eval('#cp-head input[name=maNha]', (e) => e.value), /CHUNG1/, 'tự điền nhà dùng chung của công trình');
-    await page.keyboard.press('Control+A'); await type(page, 'NHA1'); await page.keyboard.press('Enter');
-    assert.equal((await active(page)).name, 'maNCC');
+    assert.equal((await active(page)).name, 'maNCC', 'Tab từ ngày sang nhà cung cấp (đầu phiếu không còn công trình)');
+    assert.equal(await page.locator('#cp-head input[name=maCT], #cp-head input[name=maNha]').count(), 0);
     await type(page, 'S1'); await page.keyboard.press('Enter');
     assert.equal((await active(page)).name, 'soPhieu');
     await type(page, 'GH-77'); await page.keyboard.press('Enter');
-    assert.equal((await active(page)).name, 'hm');
-    await type(page, 'Vật tư VLXD'); await page.keyboard.press('Enter');
     let a = await active(page);
-    assert.deepEqual([a.col, a.row], ['maVT', '0'], 'Enter ở ô cuối đầu phiếu nhảy xuống dòng hàng đầu tiên');
+    assert.deepEqual([a.col, a.row], ['ct', '0'], 'Enter ở ô cuối đầu phiếu nhảy xuống ô Công trình của dòng đầu');
+    await type(page, 'CT1'); await page.keyboard.press('Enter');
+    assert.match(await page.inputValue('tr[data-row="0"] [data-col=nha]'), /CHUNG1/, 'tự điền nhà dùng chung của công trình');
+    a = await active(page);
+    assert.deepEqual([a.col, a.row], ['maVT', '0']);
+    await page.fill('tr[data-row="0"] [data-col=nha]', 'NHA1'); await page.locator('tr[data-row="0"] [data-col=nha]').dispatchEvent('change');
+    await page.focus('tr[data-row="0"] [data-col=maVT]');
     // dòng 1: XM — tự điền tên, ĐVT
     await type(page, 'XM'); await page.keyboard.press('Enter');
     assert.equal(await page.$eval('tr[data-row="0"] .vt-name', (e) => e.textContent.trim()), 'Xi măng');
@@ -61,26 +63,30 @@ test('F1 phiếu nhập chi phí: nhập toàn bộ bằng bàn phím (Enter san
     assert.equal((await active(page)).col, 'donGia');
     await type(page, '1.250.000'); await page.keyboard.press('Enter');
     a = await active(page);
-    assert.deepEqual([a.col, a.row], ['maVT', '1'], 'Enter ở ô đơn giá sang dòng kế tiếp');
+    assert.deepEqual([a.col, a.row], ['ct', '1'], 'Enter ở ô đơn giá sang dòng kế tiếp: Công trình để trống, phải chọn lại (không chép từ dòng trên)');
+    assert.equal(await page.inputValue('tr[data-row="1"] [data-col=ct]'), '');
+    assert.equal(await page.inputValue('tr[data-row="1"] [data-col=nha]'), '');
     assert.equal(await page.inputValue('tr[data-row="0"] [data-col=thanhTien]'), '3.125.000');
     // dòng 2
+    await type(page, 'CT1'); await page.keyboard.press('Enter');
     await type(page, 'CAT'); await page.keyboard.press('Enter');
     await type(page, 'cát vàng'); await page.keyboard.press('Enter');
     await type(page, '0,125'); await page.keyboard.press('Enter');
     await type(page, '8000'); await page.keyboard.press('Enter');
     assert.equal(await page.inputValue('tr[data-row="1"] [data-col=thanhTien]'), '1.000');
     // dòng 3: không mã VT, nhân công, SL là phép tính, đơn giá kiểu 300k
-    await page.keyboard.press('Enter'); // bỏ qua mã VT
+    await type(page, 'CT1'); await page.keyboard.press('Enter');
+    await type(page, 'NC'); await page.keyboard.press('Enter'); // nhân công cũng là vật tư (hạng mục theo vật tư)
     await type(page, 'Công thợ hồ'); await page.keyboard.press('Enter');
     await type(page, '10+5'); await page.keyboard.press('Enter');
     await type(page, '300k');
-    // đổi hạng mục riêng của dòng 3 bằng bàn phím: Tab qua ô Thành tiền (đã tự tính) sang ô hạng mục riêng
+    // Tab sang ô Thành tiền (đã tự tính); cột Nhóm › Hạng mục chỉ hiển thị theo vật tư, không còn cột Loại CP để sửa
     await page.keyboard.press('Tab');
     assert.equal((await active(page)).col, 'thanhTien');
-    await page.keyboard.press('Tab');
-    assert.equal((await active(page)).col, 'hm');
-    await type(page, 'Nhân công thợ nề'); await page.keyboard.press('Tab');
-    assert.equal((await active(page)).col, 'loaiCP');
+    assert.equal(await page.locator('#cp-body [data-col=loaiCP]').count(), 0, 'không còn ô Loại CP ở phiếu nhập');
+    assert.match(await page.$eval('tr[data-row="2"] .vt-hm', (e) => e.textContent), /Nhân công thợ nề/, 'hiện hạng mục theo vật tư');
+    assert.match(await page.$eval('tr[data-row="0"] .vt-hm', (e) => e.textContent), /Vật tư VLXD/);
+    assert.equal(await page.locator('#cp-head input[name=hm]').count(), 0, 'đầu phiếu không còn ô hạng mục');
     // kiểm tra tổng trước khi lưu
     assert.equal(await page.inputValue('tr[data-row="2"] [data-col=thanhTien]'), '4.500.000');
     assert.equal(await page.$eval('#cp-total', (e) => e.textContent.trim()), '7.626.000');
@@ -88,7 +94,7 @@ test('F1 phiếu nhập chi phí: nhập toàn bộ bằng bàn phím (Enter san
     assert.match(await page.$eval('#cp-words', (e) => e.textContent), /Bảy triệu sáu trăm hai mươi sáu nghìn đồng/);
     assert.ok(await page.locator('tr[data-row="3"]').count() === 1, 'luôn có một dòng trống ở cuối');
     // Loại CP tự động hiển thị loại tự xác định
-    assert.match(await page.$eval('tr[data-row="2"] select[data-col=loaiCP] option', (e) => e.textContent), /Tự động: Nhân công/);
+    assert.equal(await page.locator('#cp-lines thead th', { hasText: 'Loại CP' }).count(), 0);
     // lưu bằng Ctrl+Enter
     await page.keyboard.press('Control+Enter');
     await page.waitForFunction(() => /Đã ghi 3 dòng/.test(document.querySelector('#toast-root').textContent), null, { timeout: 8000 });
@@ -100,15 +106,19 @@ test('F1 phiếu nhập chi phí: nhập toàn bộ bằng bàn phím (Enter san
     assert.deepEqual([by('CAT').soLuong, by('CAT').thanhTien], [0.125, 1000]);
     assert.deepEqual([by('Công thợ hồ').soLuong, by('Công thợ hồ').thanhTien, by('Công thợ hồ').loaiCP, by('Công thợ hồ').maHM], [15, 4500000, 'Nhân công', hm('Nhân công thợ nề')]);
     assert.equal(new Set(db.costs.map((c) => c.phieuId)).size, 1, 'một phiếu');
-    // sau khi lưu: giữ đầu phiếu, xóa số phiếu và các dòng, tiêu điểm về ô đầu tiên của dòng 1
+    // sau khi lưu: phiếu mới tinh. KHÔNG giữ nhà cung cấp / công trình / nhà của phiếu vừa ghi (phải chọn lại để không ghi nhầm)
     await page.waitForTimeout(200);
-    assert.equal(await page.inputValue('#cp-head input[name=maCT]'), 'CT1');
-    assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), 'S1');
-    assert.equal(await page.inputValue('#cp-head input[name=soPhieu]'), '');
+    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=ct]'), '', 'không nhớ công trình của phiếu vừa ghi');
+    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=nha]'), '');
+    assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), '', 'không nhớ nhà cung cấp của phiếu vừa ghi');
+    assert.equal(await page.inputValue('#cp-head input[name=soPhieu]'), 'MH0001/' + KT.todayISO().slice(5, 7), 'số phiếu mới tự đánh (số GH-77 gõ tay không theo mẫu MH nên không tính)');
     assert.equal(await page.locator('#cp-body input[data-col=maVT]').count(), 1, 'chỉ còn 1 dòng trống');
     a = await active(page);
-    assert.deepEqual([a.col, a.row], ['maVT', '0']);
-    // gợi ý đơn giá: lần mua gần nhất cùng NCC tự điền, gõ đè được
+    assert.deepEqual([a.col, a.row], ['ct', '0']);
+    // gợi ý đơn giá: lần mua gần nhất cùng NCC tự điền, gõ đè được (người nhập tự chọn lại NCC và công trình)
+    await page.fill('#cp-head input[name=maNCC]', 'S1');
+    await page.fill('#cp-body [data-row="0"][data-col=ct]', 'CT1'); await page.locator('#cp-body [data-row="0"][data-col=ct]').dispatchEvent('change');
+    await page.focus('tr[data-row="0"] [data-col=maVT]');
     await type(page, 'XM'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
     assert.equal(await page.inputValue('tr[data-row="0"] [data-col=donGia]'), '1.250.000', 'tự điền giá lần mua gần nhất');
     assert.ok(await page.$eval('tr[data-row="0"] [data-col=donGia]', (e) => e.classList.contains('suggested')));
@@ -118,8 +128,10 @@ test('F1 phiếu nhập chi phí: nhập toàn bộ bằng bàn phím (Enter san
     assert.equal(await page.inputValue('tr[data-row="0"] [data-col=donGia]'), '1300000');
     assert.ok(!(await page.$eval('tr[data-row="0"] [data-col=donGia]', (e) => e.classList.contains('suggested'))), 'gõ đè thì hết dấu gợi ý');
     // mũi tên ↑ ↓ đổi dòng (giữ cột)
-    await page.keyboard.press('Enter'); // sang dòng 2
-    a = await active(page); assert.deepEqual([a.col, a.row], ['maVT', '1']);
+    await page.keyboard.press('Enter'); // sang dòng 2: ô Công trình trống nên dừng ở đó
+    a = await active(page); assert.deepEqual([a.col, a.row], ['ct', '1']);
+    await page.fill('#cp-body [data-row="1"][data-col=ct]', 'CT1'); await page.locator('#cp-body [data-row="1"][data-col=ct]').dispatchEvent('change');
+    await page.focus('tr[data-row="1"] [data-col=maVT]');
     // ô Mã VT có danh sách gợi ý: ↑ ↓ thuộc về danh sách, đổi dòng bằng Ctrl + ↑ ↓; ô Số lượng không có danh sách: ↑ ↓ đổi dòng ngay
     await page.keyboard.press('Control+ArrowUp');
     a = await active(page); assert.deepEqual([a.col, a.row], ['maVT', '0']);
@@ -152,9 +164,6 @@ test('F1b phiếu nhập: kiểm tra dữ liệu bằng bàn phím (báo lỗi, 
     await page.waitForTimeout(150);
     // lưu khi chưa nhập gì
     await page.keyboard.press('Control+Enter');
-    await page.waitForFunction(() => /Chọn công trình/.test(document.querySelector('#toast-root').textContent), null, { timeout: 4000 });
-    assert.equal((await active(page)).name, 'maCT', 'tiêu điểm về ô lỗi');
-    await type(page, 'CT1'); await page.keyboard.press('Control+Enter');
     await page.waitForFunction(() => /Chọn nhà cung cấp/.test(document.querySelector('#toast-root').textContent), null, { timeout: 4000 });
     assert.equal((await active(page)).name, 'maNCC');
     // NCC chưa có: gợi ý thêm nhanh
@@ -170,22 +179,6 @@ test('F1b phiếu nhập: kiểm tra dữ liệu bằng bàn phím (báo lỗi, 
     await page.waitForTimeout(300);
     assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), 'NCC_MOI');
     assert.ok((await srv.db()).suppliers.some((s) => s.ma === 'NCC_MOI' && s.ten === 'Nhà cung cấp mới'));
-    // hạng mục chưa có: thêm nhanh
-    await page.fill('#cp-head input[name=hm]', 'Hạng mục mới tinh');
-    await page.locator('#cp-head input[name=hm]').dispatchEvent('change');
-    // bấm thẳng vào liên kết khi ô vẫn còn tiêu điểm (sự kiện change thật xảy ra lúc rời ô) phải vẫn được
-    await page.waitForSelector('#cp-head [data-act=add-hm]');
-    await page.click('#cp-head [data-act=add-hm]');
-    await page.waitForSelector('#modal-root form', { timeout: 5000 }).catch(async () => { await page.screenshot({ path: '/tmp/f1b-fail.png' }); throw new Error('không mở được hộp thêm hạng mục; toast: ' + (await toast(page)) + ' lỗi trang: ' + JSON.stringify(errors)); });
-    await page.waitForTimeout(150);
-    // ô Thuộc nhóm là ô gõ tìm: chọn nhóm thứ hai trong gợi ý
-    await page.focus('#modal-root input[name=maNhom]'); await page.keyboard.press('ArrowDown');
-    await page.fill('#modal-root input[name=maNhom]', await page.$eval('#modal-root .combo-list', (ul) => ul.querySelectorAll('.combo-opt b')[1].textContent));
-    await page.keyboard.press('Escape');
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('#modal-root form', { state: 'detached' });
-    await page.waitForTimeout(300);
-    assert.ok((await srv.db()).costItems.some((i) => i.ten === 'Hạng mục mới tinh'));
     // mã vật tư chưa có: thêm nhanh rồi tiêu điểm sang số lượng
     await page.focus('#cp-body [data-row="0"][data-col=maVT]');
     await type(page, 'VT_MOI'); await page.keyboard.press('Tab');
@@ -196,7 +189,8 @@ test('F1b phiếu nhập: kiểm tra dữ liệu bằng bàn phím (báo lỗi, 
     await page.waitForTimeout(150);
     await page.fill('#modal-root input[name=ten]', 'Vật tư mới thêm nhanh');
     await page.fill('#modal-root input[name=dvt]', 'cái');
-    await page.keyboard.press('Enter');
+    await page.fill('#modal-root input[name=hmTen]', 'Vật tư VLXD'); // hạng mục của vật tư (dòng chi phí lấy theo)
+    await page.focus('#modal-root input[name=dvt]'); await page.keyboard.press('Enter'); // lưu bằng Enter (từ ô thường, không phải ô có danh sách gợi ý)
     await page.waitForSelector('#modal-root form', { state: 'detached' });
     await page.waitForTimeout(400);
     assert.equal(await page.inputValue('tr[data-row="0"] [data-col=maVT]'), 'VT_MOI');
@@ -215,17 +209,21 @@ test('F1b phiếu nhập: kiểm tra dữ liệu bằng bàn phím (báo lỗi, 
     await page.waitForFunction(() => /thiếu Đơn giá/.test(document.querySelector('#toast-root').textContent), null, { timeout: 4000 });
     a = await active(page); assert.deepEqual([a.col, a.row], ['donGia', '0']);
     assert.equal((await srv.db()).costs.length, 0, 'không có dòng nào được lưu khi còn lỗi');
-    // bản nháp: rời màn hình rồi quay lại vẫn còn
+    // phiếu MỚI đang gõ dở: rời màn hình rồi quay lại thì reset hoàn toàn (không giữ NCC, công trình, dòng hàng)
     await type(page, '5k');
     await page.evaluate(() => { location.hash = '#/cp-so'; });
     await page.waitForSelector('#cl-body');
     await page.evaluate(() => { location.hash = '#/cp-nhap'; });
     await page.waitForSelector('#cp-head');
     await page.waitForTimeout(200);
-    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=maVT]'), 'VT_MOI', 'bản nháp phải còn');
-    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=donGia]'), '5.000');
-    assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), 'NCC_MOI');
-    // lưu thành công sau khi sửa xong, nháp bị xóa
+    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=maVT]'), '', 'phiếu mới: quay lại thì reset');
+    assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), '', 'quay lại: không giữ nhà cung cấp');
+    // gõ lại dòng và lưu thành công sau khi chọn công trình
+    await page.fill('#cp-head input[name=maNCC]', 'NCC_MOI'); await page.locator('#cp-head input[name=maNCC]').dispatchEvent('change');
+    await page.fill('tr[data-row="0"] [data-col=maVT]', 'VT_MOI'); await page.locator('tr[data-row="0"] [data-col=maVT]').dispatchEvent('change');
+    await page.fill('tr[data-row="0"] [data-col=soLuong]', '2'); await page.fill('tr[data-row="0"] [data-col=donGia]', '5k');
+    // lưu thành công sau khi sửa xong (chọn công trình cho dòng), nháp bị xóa
+    await page.fill('#cp-body [data-row="0"][data-col=ct]', 'CT1'); await page.locator('#cp-body [data-row="0"][data-col=ct]').dispatchEvent('change');
     await page.focus('tr[data-row="0"] [data-col=donGia]');
     await page.keyboard.press('Control+Enter');
     await page.waitForFunction(() => /Đã ghi 1 dòng/.test(document.querySelector('#toast-root').textContent), null, { timeout: 6000 });
@@ -243,12 +241,11 @@ test('F1c phiếu nhập: dòng chỉ có Thành tiền (khoán, không SL / ĐG
   try {
     await page.waitForSelector('#cp-head');
     await page.waitForTimeout(150);
-    await page.fill('#cp-head input[name=maCT]', 'CT1');
+    await page.fill('#cp-body [data-row="0"][data-col=ct]', 'CT1'); await page.locator('#cp-body [data-row="0"][data-col=ct]').dispatchEvent('change');
     await page.fill('#cp-head input[name=maNCC]', 'S1');
-    await page.fill('#cp-head input[name=hm]', 'Nhân công thợ nề');
-    await page.dispatchEvent('#cp-head input[name=hm]', 'change');
-    // dòng 1: khoán — Enter qua Số lượng, Đơn giá để trống, gõ Thành tiền
-    await page.focus('#cp-body [data-row="0"][data-col=dienGiai]');
+    // dòng 1: khoán (vật tư NC = nhân công) — Enter qua Số lượng, Đơn giá để trống, gõ Thành tiền
+    await page.focus('#cp-body [data-row="0"][data-col=maVT]');
+    await type(page, 'NC'); await page.keyboard.press('Enter');
     await type(page, 'Khoán nhân công đợt 1'); await page.keyboard.press('Enter');
     assert.equal((await active(page)).col, 'soLuong'); await page.keyboard.press('Enter');
     assert.equal((await active(page)).col, 'donGia'); await page.keyboard.press('Enter');
@@ -256,11 +253,12 @@ test('F1c phiếu nhập: dòng chỉ có Thành tiền (khoán, không SL / ĐG
     assert.deepEqual([a.col, a.row], ['thanhTien', '0'], 'Đơn giá trống: Enter sang ô Thành tiền');
     await type(page, '12tr'); await page.keyboard.press('Enter');
     a = await active(page);
-    assert.deepEqual([a.col, a.row], ['maVT', '1'], 'Enter ở Thành tiền sang dòng sau');
+    assert.deepEqual([a.col, a.row], ['ct', '1'], 'Enter ở Thành tiền sang dòng sau: dừng ở ô Công trình (để trống)');
+    await type(page, 'CT1'); await page.keyboard.press('Enter');
     assert.equal(await page.inputValue('tr[data-row="0"] [data-col=thanhTien]'), '12.000.000');
     assert.equal(await page.$eval('#cp-total', (e) => e.textContent.trim()), '12.000.000');
     // dòng 2: Số lượng + Thành tiền → Đơn giá tự tính
-    await page.keyboard.press('Enter');
+    await type(page, 'NC'); await page.keyboard.press('Enter');
     await type(page, 'Công phụ'); await page.keyboard.press('Enter');
     await type(page, '4'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
     assert.equal((await active(page)).col, 'thanhTien');
@@ -272,7 +270,9 @@ test('F1c phiếu nhập: dòng chỉ có Thành tiền (khoán, không SL / ĐG
     assert.equal(await page.inputValue('tr[data-row="1"] [data-col=donGia]'), '200.000');
     assert.equal(await page.inputValue('tr[data-row="1"] [data-col=thanhTien]'), '1.000.000');
     // dòng 3: SL × ĐG như cũ, Thành tiền tự tính; không chia chẵn → Đơn giá để máy chủ tính tới 0,01
-    await page.focus('#cp-body [data-row="2"][data-col=dienGiai]');
+    await page.fill('#cp-body [data-row="2"][data-col=ct]', 'CT1'); await page.locator('#cp-body [data-row="2"][data-col=ct]').dispatchEvent('change');
+    await page.focus('#cp-body [data-row="2"][data-col=maVT]');
+    await type(page, 'NC'); await page.keyboard.press('Enter');
     await type(page, 'Công lẻ'); await page.keyboard.press('Enter');
     await type(page, '3'); await page.keyboard.press('Enter'); await page.keyboard.press('Enter');
     await type(page, '160.000');
@@ -354,9 +354,12 @@ test('F2 phiếu đã nhập: sửa, nhân bản, xóa phiếu và xóa từng d
       await page.evaluate(() => { location.hash = '#/cp-nhap'; });
       await page.waitForSelector('#rc-body tr[data-phieu]');
       await page.locator('#rc-body tr', { hasText: 'P2' }).locator('a[href*="nhanban"]').click();
+      await page.waitForSelector('.modal [data-act=yes]'); // nhân bản phiếu: hỏi trước, chưa lưu gì
+      assert.match(await page.$eval('.modal', (e) => e.innerText), /Chưa lưu gì/);
+      await page.click('.modal [data-act=yes]');
       await page.waitForSelector('#cp-body tr[data-row]');
       await page.waitForTimeout(200);
-      assert.equal(await page.inputValue('#cp-head input[name=soPhieu]'), '', 'nhân bản: số phiếu để trống');
+      assert.equal(await page.inputValue('#cp-head input[name=soPhieu]'), 'MH0001/' + KT.todayISO().slice(5, 7), 'nhân bản: không chép số phiếu cũ, tự đánh số mới');
       assert.equal(await page.inputValue('#cp-head input[name=maNCC]'), 'S2');
       assert.equal(await page.inputValue('#cp-head input[name=ngay]'), KT.todayISO(), 'nhân bản: ngày là hôm nay');
       await page.focus('tr[data-row="0"] [data-col=maVT]');
@@ -525,15 +528,34 @@ test('F3b sổ chi phí: sửa trực tiếp trong bảng (bấm đúp), sửa �
     // nhân bản dòng (cùng phiếu) → tăng tổng; xóa dòng → giảm
     const n0 = (await srv.db()).costs.length;
     await rowOf('XM').locator('[data-act=dup]').click();
-    await page.waitForFunction((n) => document.querySelectorAll('#cl-body tr[data-id]').length === n + 1, n0, { timeout: 5000 });
+    await page.waitForSelector('.modal [data-act=yes]');
+    assert.match(await page.$eval('.modal', (e) => e.innerText), /Chưa lưu gì/);
+    await page.click('.modal [data-act=no]'); // Hủy: không lưu, không đi đâu
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    assert.equal((await srv.db()).costs.length, n0, 'Hủy nhân bản thì không thêm dòng');
+    await rowOf('XM').locator('[data-act=dup]').click();
+    await page.click('.modal [data-act=yes]'); // Đồng ý: mở trang nhập với dòng đã chép, CHƯA lưu
+    await page.waitForFunction(() => /^#\/cp-nhap\?nhanbandong=/.test(location.hash), null, { timeout: 4000 });
+    await page.waitForSelector('#cp-body tr[data-row]');
+    await page.waitForTimeout(200);
+    assert.equal(await page.inputValue('tr[data-row="0"] [data-col=maVT]'), 'XM', 'dòng đã chép sẵn trên trang nhập');
+    assert.equal((await srv.db()).costs.length, n0, 'chưa bấm ghi sổ thì chưa có dòng mới');
+    await page.focus('tr[data-row="0"] [data-col=maVT]');
+    await page.keyboard.press('Control+Enter'); // kiểm tra xong, ghi sổ
+    await page.waitForFunction((n) => document.querySelector('#toast-root') && /Đã ghi/.test(document.querySelector('#toast-root').textContent) && true, n0, { timeout: 6000 });
+    assert.equal((await srv.db()).costs.length, n0 + 1);
     assert.equal(await debtS1(), 1080000 + 1080000);
+    await page.evaluate(() => { location.hash = '#/cp-so'; });
+    await page.waitForSelector('#cl-body tr[data-id]');
+    await page.waitForFunction((n) => document.querySelectorAll('#cl-body tr[data-id]').length === n + 1, n0, { timeout: 5000 });
     await rowOf('XM').first().locator('[data-act=del]').click();
     await page.click('[data-act=yes]');
     await page.waitForFunction((n) => document.querySelectorAll('#cl-body tr[data-id]').length === n, n0, { timeout: 5000 });
     assert.equal(await debtS1(), 1080000);
     // mở cả phiếu từ dòng
     await rowOf('XM').locator('[data-act=slip]').click();
-    await page.waitForFunction((id) => location.hash === '#/cp-nhap?phieu=' + id, r.phieuId, { timeout: 4000 });
+    // dòng nhân bản nay là một phiếu mới (lưu từ trang nhập), nên dòng còn lại có thể thuộc phiếu gốc hoặc phiếu mới
+    await page.waitForFunction(() => /^#\/cp-nhap\?phieu=\d+$/.test(location.hash), null, { timeout: 4000 });
     assert.deepEqual(errors.filter((e) => !/status of 4/.test(e)), []);
   } finally { await browser.close(); await srv.stop(); }
 });
@@ -656,7 +678,8 @@ test('F6 Công nợ NCC theo kỳ: bảng Đầu kỳ / Phát sinh / Thanh toán
       const v = (s) => (/\d/.test(s) ? num(s) : 0);
       assert.equal(v(tds[3]), r.phatSinh, r.ma + ' phát sinh');
       assert.equal(v(tds[4].split('\n')[0]), r.thanhToan, r.ma + ' thanh toán');
-      assert.equal(v(tds[6]) - v(tds[5]), r.cuoiKy, r.ma + ' cuối kỳ = Dư Có − Dư Nợ');
+      // dòng đầu là số dư; dòng nhỏ bên dưới (nếu có) ghi phần bù trừ giữa các công trình
+      assert.equal(v(tds[6].split('\n')[0]) - v(tds[5].split('\n')[0]), r.cuoiKy, r.ma + ' cuối kỳ = Dư Có − Dư Nợ');
       assert.match(tds[7], r.status === 'no' ? /Còn nợ/ : r.status === 'du' ? /Ứng dư/ : /Đã tất toán/, r.ma + ' tình trạng');
     }
     const tot = P.sumRows(rows);
@@ -681,6 +704,8 @@ test('F6 Công nợ NCC theo kỳ: bảng Đầu kỳ / Phát sinh / Thanh toán
     assert.equal(await page.inputValue('#entry-form input[name=maNCC]'), debtor.ma);
     assert.equal(num(await page.inputValue('#entry-form input[name=chi]')), debtor.cuoiKy);
     const cash0 = KT.filterLedger(KT.buildLedger(KT.postedDb(db)), {});
+    // công trình bắt buộc: chọn một công trình NCC này có chi phí (đang xem tất cả công trình nên chưa điền sẵn)
+    if (!(await page.inputValue('#entry-form [name=maDuAn]'))) await dienBatBuoc(page, '', db.costs.find((c) => c.maNCC === debtor.ma && c.maCT).maCT);
     await page.keyboard.press('Control+Enter');
     await page.waitForSelector('#entry-form', { state: 'detached', timeout: 6000 });
     await settle(page);
@@ -807,14 +832,16 @@ test('F8 ô lọc gõ tìm thay dropdown: gõ mã / tên / “chưa gán”, ch�
     const count = () => page.$eval('#so-count', (e) => e.innerText);
     const led = KT.buildLedger(posted);
     const p = db.projects.find((x) => db.entries.some((e) => e.maDuAn === x.ma));
-    assert.equal(await page.$eval('#so-duan', (e) => e.tagName + e.getAttribute('role')), 'INPUTcombobox');
-    // gõ đúng tên dự án (không dấu, chữ thường vẫn khớp theo normalizeText) rồi Enter
-    await pick(page, '#so-duan', p.ten);
-    assert.equal(await page.inputValue('#so-duan'), p.ma, 'sau khi lọc ô hiện mã');
+    // công trình: chỉ còn MỘT ô chọn ở thanh trên (không còn ô Công trình riêng trong trang)
+    assert.equal(await page.locator('#so-duan').count(), 0, 'không còn ô Công trình thứ hai trong Sổ quỹ');
+    assert.equal(await page.isVisible('#tb-ct'), true);
+    await chonCongTrinh(page, p.ma);
+    assert.match(await page.textContent('#tb-ct-val'), new RegExp('^' + p.ma));
     const nP = KT.filterLedger(led, { duAn: p.ma }).rows.length;
     assert.match(await count(), new RegExp('\\b' + nP + '\\b'));
     // lựa chọn "chưa gán dự án"
-    await pick(page, '#so-duan', '(Chưa gán dự án)');
+    await page.click('#tb-ct'); await page.waitForSelector('#ct-list [data-ma="__none__"]'); await page.click('#ct-list [data-ma="__none__"]'); await settle(page);
+    assert.equal(await page.textContent('#tb-ct-val'), 'Chưa gán công trình');
     const nNone = KT.filterLedger(led, { duAn: '__none__' }).rows.length;
     assert.match(await count(), new RegExp('\\b' + nNone + '\\b'));
     // gõ sai: báo lỗi, giữ bộ lọc cũ
@@ -829,7 +856,7 @@ test('F8 ô lọc gõ tìm thay dropdown: gõ mã / tên / “chưa gán”, ch�
     await settle(page);
     assert.match(await count(), new RegExp('\\b' + KT.filterLedger(led, { duAn: '__none__', ncc: s0.ma }).rows.length + '\\b'));
     // xóa trắng rồi Enter: bỏ lọc
-    await pick(page, '#so-duan', ''); await pick(page, '#so-ncc', '');
+    await chonCongTrinh(page, ''); await pick(page, '#so-ncc', '');
     assert.match(await count(), new RegExp('\\b' + KT.filterLedger(led, {}).rows.length + '\\b'));
     // sổ chi phí: nhóm gõ tên → ô hiện tên; hạng mục chỉ gợi ý hạng mục của nhóm đó
     await page.evaluate(() => { location.hash = '#/cp-so'; });
@@ -920,20 +947,21 @@ test('F7 Giá vật tư và Danh mục chi phí: chọn vật tư, lịch sử �
     // ---- Danh mục ----
     await page.evaluate(() => { location.hash = '#/cp-danh-muc'; });
     await page.waitForSelector('#dm-table tr[data-id]');
-    const tabs = { 'hang-muc': db.costItems.length, nhom: db.costGroups.length, 'vat-tu': db.materials.length, nha: db.houses.length };
+    const tabs = { 'vat-tu': db.materials.length, nha: db.houses.length }; // hạng mục, nhóm: quản lý trên cây của tab Vật tư
     for (const t of Object.keys(tabs)) {
       await page.check('input[name=dm-tab][value="' + t + '"]', { force: true });
       await settle(page);
       assert.equal(await page.locator('#dm-table tbody tr[data-id]').count(), Math.min(tabs[t], 600), 'tab ' + t);
     }
     // tìm kiếm (không dấu)
-    await page.check('input[name=dm-tab][value="hang-muc"]', { force: true });
+    await page.check('input[name=dm-tab][value="vat-tu"]', { force: true });
     await page.fill('#dm-q', 'be tong'); await page.waitForTimeout(300);
-    assert.equal(await page.locator('#dm-table tbody tr[data-id]').count(), db.costItems.filter((i) => /be tong/.test(KT.normalizeText(i.ma + ' ' + i.ten))).length);
+    const tenHM = (m) => (db.costItems.find((i) => KT.keyOf(i.ma) === KT.keyOf(m.maHM)) || {}).ten || '';
+    assert.equal(await page.locator('#dm-table tbody tr[data-id]').count(), db.materials.filter((m) => KT.normalizeText(m.ma + ' ' + m.ten + ' ' + tenHM(m) + ' ' + (m.ghiChu || '')).includes('be tong')).length);
     await page.fill('#dm-q', '');
     await page.waitForTimeout(300);
-    // thêm hạng mục
-    await page.click('[data-act=add]');
+    // thêm hạng mục (nút + Hạng mục dưới cây Khoản mục chi phí)
+    await page.click('#dm-tree [data-act=tree-add-hm]');
     await page.waitForSelector('#modal-root form'); await page.waitForTimeout(150);
     await page.fill('#modal-root input[name=ten]', 'Hạng mục kiểm thử giao diện');
     await page.fill('#modal-root input[name=maNhom]', db.costGroups[1].ma);
@@ -943,7 +971,7 @@ test('F7 Giá vật tư và Danh mục chi phí: chọn vật tư, lịch sử �
     const created = (await srv.db()).costItems.find((i) => i.ten === 'Hạng mục kiểm thử giao diện');
     assert.ok(created);
     // trùng tên bị từ chối
-    await page.click('[data-act=add]');
+    await page.click('#dm-tree [data-act=tree-add-hm]');
     await page.waitForSelector('#modal-root form'); await page.waitForTimeout(150);
     await page.fill('#modal-root input[name=ma]', 'HM_TRUNG'); await page.fill('#modal-root input[name=ten]', 'hạng mục KIỂM THỬ giao diện');
     await page.fill('#modal-root input[name=maNhom]', db.costGroups[1].ma);
@@ -953,7 +981,13 @@ test('F7 Giá vật tư và Danh mục chi phí: chọn vật tư, lịch sử �
     await page.click('[data-act=cancel]');
     // đổi tên hạng mục đang có dòng chi phí → sổ chi phí hiện tên mới
     const used = db.costItems.find((i) => db.costs.some((c) => c.maHM === i.ma));
-    await page.locator('#dm-table tr[data-id="' + used.id + '"] [data-act=edit]').click();
+    const chonHM = async (it) => {
+      const g = db.costGroups.find((x) => KT.keyOf(x.ma) === KT.keyOf(it.maNhom));
+      await page.click('#dm-tree [data-tree="g:' + g.ma + '"]'); await settle(page);
+      await page.click('#dm-tree [data-tree="h:' + it.ma + '"]'); await settle(page);
+    };
+    await chonHM(used);
+    await page.click('#dm-tree [data-act=tree-edit]');
     await page.waitForSelector('#modal-root form'); await page.waitForTimeout(150);
     await page.fill('#modal-root input[name=ten]', 'TÊN MỚI ' + used.ten);
     await page.keyboard.press('Enter');
@@ -966,13 +1000,16 @@ test('F7 Giá vật tư và Danh mục chi phí: chọn vật tư, lịch sử �
     assert.ok((await page.$eval('#view', (e) => e.innerText)).includes('TÊN MỚI ' + used.ten), 'bảng điều khiển hiện tên mới');
     // xóa: hạng mục đang dùng bị chặn, hạng mục mới thì xóa được
     await page.evaluate(() => { location.hash = '#/cp-danh-muc'; });
-    await page.waitForSelector('#dm-table tr[data-id]');
-    await page.locator('#dm-table tr[data-id="' + used.id + '"] [data-act=del]').click();
+    await page.waitForSelector('#dm-tree');
+    await chonHM(used);
+    await page.click('#dm-tree [data-act=tree-del]');
     await page.click('[data-act=yes]');
     await page.waitForFunction(() => /Không thể xóa/.test(document.querySelector('#toast-root').textContent), null, { timeout: 4000 });
-    await page.locator('#dm-table tr[data-id="' + created.id + '"] [data-act=del]').click();
+    await chonHM(created);
+    await page.click('#dm-tree [data-act=tree-del]');
     await page.click('[data-act=yes]');
-    await page.waitForFunction((id) => !document.querySelector('#dm-table tr[data-id="' + id + '"]'), created.id, { timeout: 4000 });
+    await page.waitForFunction((ma) => !document.querySelector('#dm-tree [data-tree="h:' + ma + '"]'), created.ma, { timeout: 4000 });
+    assert.equal((await srv.db()).costItems.some((i) => i.id === created.id), false);
     assert.deepEqual(orphanErrors(await srv.db()), []);
     assert.deepEqual(errors.filter((e) => !/status of 4/.test(e)), []);
   } finally { await browser.close(); await srv.stop(); }

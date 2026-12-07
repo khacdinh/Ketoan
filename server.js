@@ -34,6 +34,7 @@ const exporter = require('./lib/exporter');
 const costImporter = require('./lib/costImporter');
 const costExporter = require('./lib/costExporter');
 const createCostApi = require('./lib/costApi');
+const createCanhBaoNhap = require('./lib/canhBaoNhap');
 const createTrace = require('./lib/traceApi');
 const createCashCountApi = require('./lib/cashCountApi');
 const createAttachApi = require('./lib/attachApi');
@@ -42,6 +43,8 @@ const aliasImport = require('./lib/aliasImport');
 const createExtPayApi = require('./lib/extPayApi');
 const createSoDuDauApi = require('./lib/soDuDauApi');
 const createAuth = require('./lib/auth');
+const { createBanQuyen } = require('./lib/banQuyen');
+const createLogoApi = require('./lib/logoApi');
 const JSZip = require('jszip');
 const { dataSummary } = require('./lib/store');
 const { looksLikeSqlite } = require('./lib/db');
@@ -73,8 +76,9 @@ class HttpError extends Error {
 
 // Tiêu đề bảo mật cho mọi phản hồi: chặn chạy mã chèn thêm (CSP), chặn nhúng vào khung của trang khác, không đoán kiểu nội dung, không gửi Referer.
 // Giao diện không dùng mã nhúng trong trang (chỉ tệp .js cùng nguồn) nên script-src 'self' là đủ; style-src cần 'unsafe-inline' vì các thanh tỷ lệ dùng style="width:..%".
+// img-src có blob: để xem trước ảnh vừa dán / chọn (chưa tải lên) bằng URL.createObjectURL — chỉ mã của chính trang tạo được URL blob.
 const SECURITY_HEADERS = {
-  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
   'X-Frame-Options': 'DENY',
   'Referrer-Policy': 'no-referrer'
@@ -218,8 +222,8 @@ function cleanEntry(body) {
   // Trạng thái: 'nhap' = Nháp (chưa ghi sổ, không tính vào tồn quỹ, báo cáo, công nợ). Đã ghi sổ thì không lưu trường này.
   if (body.trangThai === 'nhap') e.trangThai = 'nhap';
   if (e.maDuAn) {
-    const p = findCode(store.db.projects, e.maDuAn); // mã dự án cũ đã gộp tự đổi sang mã đích
-    if (!p) throw new HttpError(400, 'Mã dự án "' + e.maDuAn + '" chưa có trong danh mục');
+    const p = findCode(store.db.projects, e.maDuAn); // mã công trình cũ đã gộp tự đổi sang mã đích
+    if (!p) throw new HttpError(400, 'Mã công trình "' + e.maDuAn + '" chưa có trong danh mục');
     e.maDuAn = p.ma;
   }
   if (e.maNCC) {
@@ -251,8 +255,8 @@ function cleanProject(body) {
     if (str(body.ngayKhoiCong) && !p.ngayKhoiCong) throw new HttpError(400, 'Ngày khởi công không hợp lệ');
   }
   if (body.diaChi !== undefined) p.diaChi = str(body.diaChi, 300);
-  if (!p.ma) throw new HttpError(400, 'Cần nhập mã dự án');
-  if (!p.ten) throw new HttpError(400, 'Cần nhập tên dự án');
+  if (!p.ma) throw new HttpError(400, 'Cần nhập mã công trình');
+  if (!p.ten) throw new HttpError(400, 'Cần nhập tên công trình');
   return p;
 }
 
@@ -294,14 +298,19 @@ function checkDbShape(d) {
 // Đăng nhập và phân quyền (mặc định tắt). Người thao tác: tên người đăng nhập (nhật ký) và nhãn lưu vào nguoiTao / nguoiSua
 const auth = createAuth({ store, HttpError, str, readJson, sendJson });
 store.nguoiThaoTac = () => auth.nhanHienTai();
+// Key kích hoạt (lib/banQuyen.js): chỉ bắt buộc ở bản đóng gói exe hoặc khi đặt KETOAN_CAN_KICH_HOAT=1
+const banQuyen = createBanQuyen({ dataDir: DATA_DIR });
 const trace = createTrace({ store, HttpError, str, readJson, ok, sendJson, findCode, ai: (req) => auth.ai(req), nhanNguoi: (req) => auth.nhanNguoi(req) });
-const costApi = createCostApi({ store, HttpError, str, money, readJson, ok, sendJson, findCode, byId, idList, own, trace, assertNotMerged, assertActive,
+// Cảnh báo khi nhập (pop-up xác nhận): kiểm tra chung với giao diện (KT.kiemTraChiPhi / KT.kiemTraThuChi)
+const canhBao = createCanhBaoNhap({ store, HttpError });
+const costApi = createCostApi({ store, HttpError, str, money, readJson, ok, sendJson, findCode, byId, idList, own, trace, assertNotMerged, assertActive, canhBao,
   renameTargets: (loai, a, b) => mergeApi.renameTargets(loai, a, b) });
 const mergeApi = createMergeApi({ store, HttpError, str, readJson, ok, sendJson, trace, makeItem: (b) => costApi.makeItem(b) });
 const extPayApi = createExtPayApi({ store, HttpError, str, money, readJson, ok, findCode, byId, trace });
 const soDuDauApi = createSoDuDauApi({ store, HttpError, str, money, readJson, ok, findCode, byId, trace });
 const cashCountApi = createCashCountApi({ store, HttpError, str, money, readJson, ok, byId, trace });
 const attachApi = createAttachApi({ store, HttpError, str, sendJson, ok, readBody, trace, send });
+const logoApi = createLogoApi({ store, HttpError, readBody, ok, send, trace, macDinh: path.join(PUBLIC, 'img', 'logo-dien-thuy-hinh.png') });
 trace.hooks.afterPurge.push((item) => attachApi.retire(item.kind === 'attachments' ? item.records : (item.attachments || [])));
 
 // Dựng file Excel: dữ liệu nhỏ thì làm ngay; dữ liệu lớn thì giao cho luồng riêng để máy chủ không đứng hình
@@ -331,19 +340,34 @@ async function handleApi(req, res, url) {
   const now = new Date().toISOString();
 
   if (p === '/api/ping' && m === 'GET') return sendJson(res, 200, { app: APP_ID, version: VERSION });
+  /* ----- Bản quyền: xem trạng thái, nhập key kích hoạt (dùng được cả khi chưa kích hoạt / chưa đăng nhập) ----- */
+  if (p === '/api/ban-quyen' && m === 'GET') return sendJson(res, 200, Object.assign({ ok: true }, banQuyen.trangThai()));
+  if (p === '/api/ban-quyen/kich-hoat' && m === 'POST') {
+    // đã kích hoạt mà đăng nhập đang bật: chỉ Chủ được thay key (tránh người khác thay bằng key ngắn hạn / key gắn máy khác)
+    if (banQuyen.daKichHoat() && auth.dangBat() && !(req.nguoiDung && req.nguoiDung.vaiTro === 'chu')) throw new HttpError(403, 'Phần mềm đã kích hoạt. Chỉ tài khoản Chủ được thay key.');
+    const b = await readJson(req);
+    const kq = banQuyen.kichHoat(b.key);
+    if (!kq.hopLe) throw new HttpError(400, kq.loi || 'Key không hợp lệ');
+    console.log('  Đã kích hoạt bản quyền cho: ' + kq.ten + (kq.han ? ' (hạn ' + kq.han + ')' : ''));
+    return sendJson(res, 200, Object.assign({ ok: true }, banQuyen.trangThai()));
+  }
+  if (await logoApi.handle(req, res, url)) return; // logo đơn vị (đổi trong Cài đặt)
   if (await auth.handle(req, res, url)) return;
   if (p === '/api/db' && m === 'GET') return ok(res);
 
   /* ----- Sổ thu chi ----- */
   if (seg[1] === 'entries') {
     if (m === 'POST' && seg.length === 2) {
-      const e = cleanEntry(await readJson(req));
+      const b = await readJson(req);
+      const e = cleanEntry(b);
       trace.assertOpen([e.ngay], 'thêm dòng');
+      const cb = canhBao.apDung('entries', b, [e], [b]);
+      const soCap = canhBao.capSoPhieuChi([e]);
       const rec = Object.assign({ id: store.newId(), seq: store.nextSeq(), createdAt: now, updatedAt: now }, e);
       db.entries.push(rec);
       trace.log(req, 'them', 'entries', rec, null, rec, KT.isDraft(rec) ? { note: 'Lưu nháp (chưa ghi sổ)' } : null);
       store.save();
-      return ok(res, { id: rec.id });
+      return ok(res, { id: rec.id, canhBao: cb, soPhieu: soCap || undefined });
     }
     if (m === 'POST' && seg[2] === 'delete' && seg.length === 3) {
       const body = await readJson(req);
@@ -354,6 +378,49 @@ async function handleApi(req, res, url) {
       if (gone.length) trace.toTrash(req, 'entries', gone, gone.length === 1 ? 'Dòng sổ ' + trace.describe('entries', gone[0]) : gone.length + ' dòng sổ thu chi');
       store.save();
       return ok(res, { deleted: gone.length });
+    }
+    // Ghi cả phiếu nhiều dòng trong một lần lưu: POST /api/entries/phieu { rows: [{ id?, ...dòng }], xoa: [id] }
+    // Dòng có id thì sửa, không có id thì thêm; xoa = dòng của phiếu bị bỏ khỏi phiếu (vào thùng rác). Hợp lệ hết mới ghi, hỏng một dòng thì không ghi dòng nào.
+    if (m === 'POST' && seg[2] === 'phieu' && seg.length === 3) {
+      const body = await readJson(req);
+      if (!Array.isArray(body.rows) || !body.rows.length) throw new HttpError(400, 'Phiếu cần có ít nhất một dòng');
+      if (body.rows.length > 200) throw new HttpError(400, 'Một phiếu tối đa 200 dòng');
+      const bo = idList(body.xoa);
+      const items = body.rows.map((r, i) => {
+        if (!r || typeof r !== 'object') throw new HttpError(400, 'Dòng ' + (i + 1) + ' không hợp lệ');
+        let e;
+        try { e = cleanEntry(r); } catch (err) { if (err instanceof HttpError) throw new HttpError(err.status, 'Dòng ' + (i + 1) + ': ' + err.message); throw err; }
+        const rec = r.id ? byId(db.entries, r.id) : null;
+        if (rec && bo.has(rec.id)) throw new HttpError(400, 'Dòng ' + (i + 1) + ' vừa sửa vừa xóa');
+        return { e, rec };
+      });
+      const gone = db.entries.filter((x) => bo.has(x.id));
+      if (gone.length !== bo.size) throw new HttpError(404, 'Có dòng cần xóa không còn trong sổ');
+      trace.assertOpen(items.map((x) => x.e.ngay).concat(items.filter((x) => x.rec).map((x) => x.rec.ngay), gone.map((x) => x.ngay)), 'ghi phiếu');
+      // cảnh báo khi nhập: không tính các dòng đang sửa / đang bỏ của chính phiếu này vào công nợ, trùng
+      const cb = canhBao.apDung('entries', body, items.map((x) => x.e), body.rows, { boQua: items.filter((x) => x.rec).map((x) => x.rec.id).concat(gone.map((x) => x.id)) });
+      const soCap = canhBao.capSoPhieuChi(items.map((x) => x.e));
+      const ids = items.map(({ e, rec }) => {
+        if (rec) {
+          const before = trace.clone(rec);
+          Object.assign(rec, e, { updatedAt: now });
+          if (!e.trangThai) delete rec.trangThai;
+          if (!e.maVT) delete rec.maVT;
+          if (!e.xacNhan) delete rec.xacNhan;
+          trace.log(req, KT.isDraft(before) && !KT.isDraft(rec) ? 'ghi-so' : 'sua', 'entries', rec, before, rec);
+          return rec.id;
+        }
+        const nu = Object.assign({ id: store.newId(), seq: store.nextSeq(), createdAt: now, updatedAt: now }, e);
+        db.entries.push(nu);
+        trace.log(req, 'them', 'entries', nu, null, nu, KT.isDraft(nu) ? { note: 'Lưu nháp (chưa ghi sổ)' } : null);
+        return nu.id;
+      });
+      if (gone.length) {
+        db.entries = db.entries.filter((x) => !bo.has(x.id));
+        trace.toTrash(req, 'entries', gone, gone.length === 1 ? 'Dòng sổ ' + trace.describe('entries', gone[0]) : gone.length + ' dòng sổ thu chi');
+      }
+      store.save();
+      return ok(res, { ids, canhBao: cb, soPhieu: soCap || undefined });
     }
     // Ghi sổ các dòng nháp: POST /api/entries/post { ids }
     if (m === 'POST' && seg[2] === 'post' && seg.length === 3) {
@@ -373,14 +440,18 @@ async function handleApi(req, res, url) {
       const rec = byId(db.entries, seg[2]);
       if (m === 'PUT') {
         const before = trace.clone(rec);
-        const e = cleanEntry(await readJson(req));
+        const b = await readJson(req);
+        const e = cleanEntry(b);
         trace.assertOpen([rec.ngay, e.ngay], 'sửa');
+        const cb = canhBao.apDung('entries', b, [e], [b], { boQua: [rec.id] });
+        const soCap = canhBao.capSoPhieuChi([e]);
         Object.assign(rec, e, { updatedAt: now });
         if (!e.trangThai) delete rec.trangThai;
         if (!e.maVT) delete rec.maVT;
+        if (!e.xacNhan) delete rec.xacNhan;
         trace.log(req, KT.isDraft(before) && !KT.isDraft(rec) ? 'ghi-so' : 'sua', 'entries', rec, before, rec);
         store.save();
-        return ok(res, { id: rec.id });
+        return ok(res, { id: rec.id, canhBao: cb, soPhieu: soCap || undefined });
       }
       if (m === 'DELETE') {
         trace.assertOpen([rec.ngay], 'xóa');
@@ -392,9 +463,9 @@ async function handleApi(req, res, url) {
     }
   }
 
-  /* ----- Danh mục dự án / NCC ----- */
+  /* ----- Danh mục công trình / NCC ----- */
   const catalogs = {
-    projects: { clean: cleanProject, field: 'maDuAn', label: 'Mã dự án' },
+    projects: { clean: cleanProject, field: 'maDuAn', label: 'Mã công trình' },
     suppliers: { clean: cleanSupplier, field: 'maNCC', label: 'Mã NCC' }
   };
   if (own(catalogs, seg[1])) {
@@ -439,7 +510,7 @@ async function handleApi(req, res, url) {
         const used = costApi.usages(seg[1], rec.ma);
         if (used.length) throw new HttpError(400, 'Không thể xóa: ' + cfg.label + ' "' + rec.ma + '" đang được dùng trong ' + used.join(', ') + ' (chi phí công trình).');
         db[seg[1]] = list.filter((i) => i !== rec);
-        trace.toTrash(req, seg[1], [rec], (seg[1] === 'projects' ? 'Dự án ' : 'Nhà cung cấp ') + trace.describe(seg[1], rec));
+        trace.toTrash(req, seg[1], [rec], (seg[1] === 'projects' ? 'Công trình ' : 'Nhà cung cấp ') + trace.describe(seg[1], rec));
         store.save();
         return ok(res);
       }
@@ -481,13 +552,53 @@ async function handleApi(req, res, url) {
     });
     if (b.hienKeToanTruong !== undefined) s.hienKeToanTruong = !!b.hienKeToanTruong;
     // ngưỡng kiểm tra bất thường (màn hình Cần xử lý)
-    [['nguongLechGia', 1, 1000], ['soNgayNhapTon', 1, 365]].forEach(([k, lo, hi]) => {
+    [['nguongLechGia', 1, 1000], ['heSoSoLuong', 2, 1000], ['soNgayNhapTon', 1, 365], ['soNgayNoLau', 7, 3650], ['nguongChiLon', 0, 1e12]].forEach(([k, lo, hi]) => {
       if (b[k] === undefined) return;
       const n = Number(b[k]);
       if (!Number.isInteger(n) || n < lo || n > hi) throw new HttpError(400, 'Ngưỡng không hợp lệ (' + lo + '–' + hi + ')');
       s[k] = n;
     });
     trace.log(req, 'cai-dat', 'settings', 'settings', before, s, { label: 'Thông tin đơn vị và in phiếu' });
+    store.save();
+    return ok(res);
+  }
+
+  /* ----- Đánh số chứng từ: tiền tố, độ dài, hậu tố, số tiếp theo của từng loại (settings.danhSo) ----- */
+  if (seg[1] === 'danh-so' && seg.length === 3 && m === 'PUT') {
+    const loai = seg[2];
+    if (!KT.LOAI_SO.includes(loai)) throw new HttpError(400, 'Loại chứng từ không hợp lệ');
+    const b = await readJson(req);
+    const goc = KT.DANH_SO[loai];
+    const tienTo = str(b.tienTo, 50).replace(/\s+/g, '');
+    const hauTo = str(b.hauTo, 50).replace(/\s+/g, '');
+    const doDai = loai === 'dc' ? 0 : Number(b.doDai);
+    if (!tienTo) throw new HttpError(400, 'Nhập tiền tố, ví dụ ' + goc.tienTo);
+    if (tienTo.length > 10) throw new HttpError(400, 'Tiền tố tối đa 10 ký tự');
+    if (hauTo.length > 20) throw new HttpError(400, 'Hậu tố tối đa 20 ký tự');
+    const kyTu = /^[\p{L}\p{N}/\-._]*$/u;
+    if (!kyTu.test(tienTo) || !kyTu.test(hauTo)) throw new HttpError(400, 'Tiền tố, hậu tố chỉ gồm chữ, số và các dấu / - . _');
+    if (/\d$/.test(tienTo) && doDai > 0) throw new HttpError(400, 'Tiền tố không được kết thúc bằng chữ số (sẽ dính vào số thứ tự). Thêm dấu - hoặc /, ví dụ ' + tienTo + '-');
+    if (doDai > 0 && /^(\d|YY|MM|DD)/.test(hauTo)) throw new HttpError(400, 'Hậu tố cần bắt đầu bằng dấu / hoặc - (nếu không sẽ dính vào số thứ tự), ví dụ /MM');
+    if (loai !== 'dc' && (!Number.isInteger(doDai) || doDai < 1 || doDai > 10)) throw new HttpError(400, 'Độ dài số thứ tự từ 1 đến 10 chữ số');
+    // phần mềm nhận phiếu thu nhờ số bắt đầu bằng PT (phiếu chi, UNC, MH thì không được)
+    if (loai === 'thu' && !/^PT/i.test(tienTo)) throw new HttpError(400, 'Tiền tố phiếu thu phải bắt đầu bằng PT để phần mềm nhận ra phiếu thu');
+    if (loai !== 'thu' && /^PT/i.test(tienTo)) throw new HttpError(400, 'Chỉ phiếu thu được bắt đầu bằng PT (phần mềm coi số PT… là phiếu thu)');
+    const trung = KT.LOAI_SO.find((k) => k !== loai && KT.keyOf(KT.danhSoCfg(db, k).tienTo) === KT.keyOf(tienTo));
+    if (trung) throw new HttpError(400, 'Tiền tố ' + tienTo + ' đang dùng cho ' + KT.DANH_SO[trung].ten.toLowerCase() + '. Mỗi loại chứng từ cần tiền tố riêng');
+    const s = db.settings;
+    const before = trace.clone(s.danhSo || null);
+    const moi = { tienTo, doDai, hauTo };
+    if (b.soTiep !== undefined && b.soTiep !== null && b.soTiep !== '' && loai !== 'dc') {
+      const n = Number(b.soTiep);
+      if (!Number.isInteger(n) || n < 1 || n > 1e9) throw new HttpError(400, 'Số tiếp theo phải là số nguyên dương');
+      const thu = Object.assign({}, s, { danhSo: Object.assign({}, s.danhSo, { [loai]: moi }) });
+      const hom = KT.todayISO();
+      const tiep = KT.soChungTuTiep(Object.assign({}, db, { settings: thu }), loai, hom);
+      if (n <= tiep.daDung) throw new HttpError(400, 'Số ' + KT.soChungTu(tiep.cfg, tiep.daDung, hom) + ' đã dùng trong kỳ này. Số tiếp theo phải từ ' + (tiep.daDung + 1) + ' trở lên');
+      if (n > tiep.daDung + 1) { moi.soTiep = n; moi.ky = KT.kyDanhSo(tiep.cfg, hom); }
+    }
+    s.danhSo = Object.assign({}, s.danhSo, { [loai]: moi });
+    trace.log(req, 'cai-dat', 'settings', 'danhSo', before, s.danhSo, { label: 'Đánh số ' + goc.ten.toLowerCase() });
     store.save();
     return ok(res);
   }
@@ -520,8 +631,11 @@ async function handleApi(req, res, url) {
         soQuy: url.searchParams.get('soQuy') === '1',
         map
       };
+      const idTruoc = canhBao.idHienCo();
       const result = costImporter.applyCostImport(store, parsed, opts);
       result.biDanh = biDanh;
+      // không hỏi từng dòng như màn hình nhập: lập danh sách cảnh báo của các dòng mới vào
+      result.canhBaoNhap = canhBao.baoCaoSauNhap(idTruoc);
       trace.log(req, 'nhap-excel', 'costs', '', null, null, { label: 'Nhập file Excel chi phí công trình' + (tenFile ? ' ' + tenFile : '') + ' (' + (opts.mode === 'replace' ? 'thay toàn bộ chi phí' : 'gộp thêm') + ')',
         note: 'Thêm ' + JSON.stringify(result.added || {}) + (result.skipped ? ', bỏ qua ' + result.skipped + ' dòng trùng' : '') + (biDanh.length ? '; ' + biDanh.length + ' lần đổi mã cũ theo bí danh' : '') +
           '. Sau khi nhập: ' + dataSummary(store.db) });
@@ -535,8 +649,10 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true, preview: { stats: parsed.stats, warnings: w.slice(0, 200), settings: parsed.settings, biDanh } });
     }
     const mode = url.searchParams.get('mode') === 'merge' ? 'merge' : 'replace';
+    const idTruoc = canhBao.idHienCo();
     const result = importer.applyImport(store, parsed, mode);
     result.biDanh = biDanh;
+    result.canhBaoNhap = canhBao.baoCaoSauNhap(idTruoc);
     trace.log(req, 'nhap-excel', 'entries', '', null, null, { label: 'Nhập file Excel sổ thu chi' + (tenFile ? ' ' + tenFile : '') + ' (' + (mode === 'replace' ? 'thay toàn bộ' : 'gộp thêm') + ')',
       note: 'Thêm ' + JSON.stringify(result.added || {}) + (result.skipped ? ', bỏ qua ' + result.skipped + ' dòng trùng' : '') + (biDanh.length ? '; ' + biDanh.length + ' lần đổi mã cũ theo bí danh' : '') +
         '. Sau khi nhập: ' + dataSummary(store.db) });
@@ -693,6 +809,24 @@ async function handleApi(req, res, url) {
       case 'cost-debt': {
         return attachment(res, await runExport('cost', 'buildDebtWorkbook', [db, { ct: q.get('ct') || '', ncc: q.getAll('ncc').map((x) => String(x).trim()).filter(Boolean).slice(0, 500), tt: ['no', 'du', 'an'].includes(q.get('tt')) ? q.get('tt') : '', to: f.to }]), 'CongNoNCC_' + stampNow() + '.xlsx', XLSX_TYPE);
       }
+      case 'debt-by-project': {
+        const df = { from: f.from, to: f.to, ct: q.get('ct') || '', tt: ['no', 'du', 'khac0'].includes(q.get('tt')) ? q.get('tt') : '', q: String(q.get('q') || '').slice(0, 200) };
+        return attachment(res, await runExport('cost', 'buildDebtByProjectWorkbook', [db, df]), 'CongNoNCC_TheoCongTrinh' + rangeSuffix(f) + '.xlsx', XLSX_TYPE);
+      }
+      case 'bi': {
+        const bang = q.getAll('bang').map((x) => String(x).trim()).filter(Boolean).slice(0, 20);
+        if (q.get('fmt') === 'csv') return attachment(res, await runExport('cost', 'buildBiZip', [db, { from: f.from, to: f.to, bang }]), 'KeToan_BI_' + stampNow() + '.zip', 'application/zip');
+        return attachment(res, await runExport('cost', 'buildBiWorkbook', [db, { from: f.from, to: f.to, bang }]), 'KeToan_BI.xlsx', XLSX_TYPE);
+      }
+      case 'phan-tich': {
+        const lay = (k) => String(q.get(k) || '').slice(0, 60);
+        const loai = ['pivot', 'tuoi-no', 'cong-no-thang', 'thu-chi'].includes(q.get('loai')) ? q.get('loai') : 'pivot';
+        const cfg = { loai, from: f.from, to: f.to, ct: lay('ct'), loaiCP: lay('loaiCP'), nhom: lay('nhom'), hm: lay('hm'), vt: lay('vt'), nha: lay('nha'), q: String(q.get('q') || '').slice(0, 100),
+          nccs: q.getAll('nccs').map((x) => String(x).trim()).filter(Boolean).slice(0, 500), loaiNCC: lay('loaiNCC'), tt: ['no', 'du'].includes(q.get('tt')) ? q.get('tt') : '',
+          loaiPhieu: ['thu', 'chi'].includes(q.get('loaiPhieu')) ? q.get('loaiPhieu') : '',
+          chiSo: ['giaTB', 'thu', 'chi', 'rong'].includes(q.get('chiSo')) ? q.get('chiSo') : 'chiPhi', hang: lay('hang') || 'ct', cot: lay('cot'), topHang: 12, topCot: 12 };
+        return attachment(res, await runExport('cost', 'buildAnalysisWorkbook', [db, cfg]), 'PhanTich_' + stampNow() + '.xlsx', XLSX_TYPE);
+      }
       case 'cash-count': {
         const buf = await cashCountApi.buildWorkbook(store.db, q.get('id'));
         return attachment(res, buf, 'BienBanKiemQuy_' + stampNow() + '.xlsx', XLSX_TYPE);
@@ -753,6 +887,10 @@ const server = http.createServer(async (req, res) => {
       const host = req.headers.host;
       if (host && !/^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host)) throw new HttpError(403, 'Không được phép');
       // Đăng nhập bật: phiên, chống giả mạo yêu cầu, quyền theo lib/quyen.js (mặc định từ chối). Tắt: không làm gì.
+      // Chưa kích hoạt bản quyền: chỉ cho xem trạng thái / nhập key
+      if (!banQuyen.daKichHoat() && url.pathname !== '/api/ping' && !url.pathname.startsWith('/api/ban-quyen') && !(url.pathname === '/api/logo' && req.method === 'GET')) {
+        throw Object.assign(new HttpError(402, 'Phần mềm chưa được kích hoạt. Hãy nhập key kích hoạt.'), { code: 'CHUA_KICH_HOAT' });
+      }
       auth.xacThuc(req, url, res);
       await auth.als.run({ nguoiDung: req.nguoiDung || null }, () => handleApi(req, res, url));
     } else {
@@ -761,7 +899,7 @@ const server = http.createServer(async (req, res) => {
   } catch (e) {
     const status = e.status || 500;
     if (status === 500) console.error(e);
-    if (!res.headersSent) sendJson(res, status, Object.assign({ ok: false, error: e.message || 'Lỗi không xác định' }, e instanceof HttpError && e.code ? { code: e.code } : {}));
+    if (!res.headersSent) sendJson(res, status, Object.assign({ ok: false, error: e.message || 'Lỗi không xác định' }, e instanceof HttpError && e.code ? { code: e.code } : {}, e instanceof HttpError && e.extra ? e.extra : {}));
     else res.end();
   }
 });
@@ -812,9 +950,19 @@ function listen(port, attempt) {
     console.log('  Dữ liệu lưu ở: ' + store.file);
     console.log('  (Đóng cửa sổ này để tắt phần mềm)');
     console.log('');
+    ghiCongDangChay(port);
     openBrowser(link);
   });
 }
+
+// Ghi cổng đang chạy để trợ lý AI (scripts/mcp-ketoan.js) tạo đúng đường link mở màn hình; xóa khi tắt phần mềm
+const FILE_CONG = path.join(DATA_DIR, '.dang-chay-cong.json');
+function ghiCongDangChay(port) {
+  try { fs.writeFileSync(FILE_CONG, JSON.stringify({ port, pid: process.pid, luc: new Date().toISOString() })); } catch (e) { /* không ghi được: trợ lý dùng cổng mặc định */ }
+}
+process.on('exit', () => {
+  try { if (JSON.parse(fs.readFileSync(FILE_CONG, 'utf8')).pid === process.pid) fs.unlinkSync(FILE_CONG); } catch (e) { /* không có file */ }
+});
 
 // Tắt phần mềm (Ctrl+C, đóng cửa sổ, lệnh dừng): đóng file dữ liệu gọn gàng. Mọi lần ghi đều trọn một giao dịch nên
 // kể cả khi bị tắt ngang, lần mở sau SQLite tự hoàn tác phần dở dang.

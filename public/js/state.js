@@ -20,8 +20,10 @@ export const S = {
     cpTh: LS.get('filter.cpTh', { period: 'tat-ca', from: '', to: '', ct: '', nha: '' }),
     cpCt: LS.get('filter.cpCt', { period: 'tat-ca', from: '', to: '', ct: '', nha: '', loai: '', ncc: '', level: 3 }),
     cpCn: LS.get('filter.cpCn', { ct: '', nccs: [], tt: '', to: '', pham: 'ct', sort: 'conLai' }),
+    cnCt: LS.get('filter.cnCt', { period: 'tat-ca', from: '', to: '', tt: 'no', q: '', view: 'ds', dong: [] }),
+    bi: LS.get('filter.bi', { rep: 'chi-phi-thang', period: 'tat-ca', from: '', to: '', xem: 'cot', dv: 'trieu' }),
     cpGia: LS.get('filter.cpGia', { q: '', ncc: '', hm: '', vt: '' }),
-    cpDm: LS.get('filter.cpDm', { tab: 'hang-muc', q: '' })
+    cpDm: LS.get('filter.cpDm', { tab: 'vat-tu', q: '' })
   },
   ct: LS.get('ct', ''), // công trình đang chọn ở thanh trên ('' = tất cả): áp dụng cho mọi sổ và báo cáo
   selectedVoucher: null,
@@ -97,8 +99,6 @@ function remapSavedCodes() {
     [['maCT', 'da'], ['maNha', 'nha'], ['maNCC', 'ncc']].forEach(([k, l]) => { if (h[k]) { const v = map(l, h[k]); if (v !== h[k]) { h[k] = v; c = true; } } });
     return c;
   };
-  const last = LS.get('cp.lastHeader', null);
-  if (fixHead(last)) LS.set('cp.lastHeader', last);
   const draft = LS.get('cp.draft', null);
   if (draft) {
     let c = fixHead(draft.header);
@@ -126,7 +126,7 @@ export function allCostLedger() {
   return S._allCostLedger;
 }
 
-// Các dòng Nháp của sổ thu chi dưới dạng dòng sổ (tên dự án, NCC...), chưa có tồn quỹ
+// Các dòng Nháp của sổ thu chi dưới dạng dòng sổ (tên công trình, NCC...), chưa có tồn quỹ
 export function draftLedgerRows() {
   if (!S.drafts.entries.length) return [];
   return KT.buildLedger(Object.assign({}, S.all, { entries: S.drafts.entries })).map((r) => Object.assign(r, { stt: '', ton: null }));
@@ -212,7 +212,7 @@ export function selectOptions(list, selected, opts) {
   return html;
 }
 
-// Công trình = dự án có dùng trong chi phí / nhà (lên đầu), sau đó các dự án còn lại
+// Công trình = công trình có dùng trong chi phí / nhà (lên đầu), sau đó các công trình còn lại
 export function costProjects() {
   const used = new Set();
   S.db.costs.forEach((c) => used.add(KT.keyOf(c.maCT)));

@@ -216,7 +216,11 @@ export function onDatabase(fn) { onDb = fn; }
 // ngay trên màn hình đang dùng; xong thì gửi lại đúng yêu cầu vừa rồi (dữ liệu đang gõ trong hộp thoại không mất).
 let onAuth = null;
 export function onAuthNeeded(fn) { onAuth = fn; }
+// Bản quyền (banquyen.js gắn): trả lời 402 CHUA_KICH_HOAT (key hết hạn khi đang mở…) → hiện màn hình nhập key rồi gửi lại yêu cầu
+let onBanQuyen = null;
+export function onBanQuyenNeeded(fn) { onBanQuyen = fn; }
 async function canDangNhap(res, data, url) {
+  if (res.status === 402 && data && data.code === 'CHUA_KICH_HOAT') return !!onBanQuyen && onBanQuyen(data);
   if (!onAuth || /^\/api\/auth\//.test(url)) return false;
   if (res.status !== 401 && !(res.status === 403 && data && data.code === 'PHAI_DOI_MAT_KHAU')) return false;
   return onAuth(res.status, data);
@@ -243,7 +247,7 @@ export async function api(method, url, body, isRaw, extraHeaders, _lan) {
   baoPhien(res);
   let data;
   try { data = await res.json(); } catch (e) { throw new Error('Máy chủ trả về dữ liệu không hợp lệ (mã ' + res.status + ')'); }
-  if ((res.status === 401 || res.status === 403) && !_lan && await canDangNhap(res, data, url)) return api(method, url, body, isRaw, extraHeaders, 1);
+  if ((res.status === 401 || res.status === 403 || res.status === 402) && !_lan && await canDangNhap(res, data, url)) return api(method, url, body, isRaw, extraHeaders, 1);
   if (!res.ok || data.ok === false) throw Object.assign(new Error(data.error || 'Lỗi ' + res.status), { status: res.status, data });
   if (data.db && onDb) onDb(data.db);
   return data;
@@ -426,12 +430,25 @@ export function openModal(opts) {
 // Màn đăng nhập / đăng nhập lại đang che màn hình: phím tắt không được chạm vào hộp thoại bên dưới (Esc không đóng form đang nhập dở)
 export const dangCheDangNhap = () => !!document.querySelector('#auth-root .auth-screen');
 
+// Tab / Shift+Tab chỉ đi vòng trong hộp thoại trên cùng, không lọt ra menu trái hay trang phía sau
+const O_NHAN_TIEU_DIEM = 'a[href], button:not([disabled]), input:not([disabled]):not([type=hidden]):not(.date-native), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+function giuTabTrongHopThoai(e, modal) {
+  const ds = $$(O_NHAN_TIEU_DIEM, modal).filter((el) => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+  if (!ds.length) return;
+  const dau = ds[0], cuoi = ds[ds.length - 1], dang = document.activeElement;
+  const ngoai = !modal.contains(dang);
+  if (e.shiftKey && (ngoai || dang === dau)) { e.preventDefault(); cuoi.focus(); }
+  else if (!e.shiftKey && (ngoai || dang === cuoi)) { e.preventDefault(); dau.focus(); }
+}
+
 document.addEventListener('keydown', (e) => {
   if (dangCheDangNhap()) return;
   if (e.key === 'Escape' && openModals.length) {
     e.preventDefault();
     openModals[openModals.length - 1].close();
   }
+  // menu thả xuống (gắn vào body) tự lo phím của nó
+  if (e.key === 'Tab' && !e.defaultPrevented && openModals.length && !(e.target.closest && e.target.closest('.menu'))) giuTabTrongHopThoai(e, openModals[openModals.length - 1].el);
 });
 
 export function hasOpenModal() { return openModals.length > 0; }
@@ -452,6 +469,18 @@ export function confirmDialog(o) {
     });
     m.el.querySelector('[data-act=no]').addEventListener('click', () => m.close());
     m.el.querySelector('[data-act=yes]').addEventListener('click', () => { done = true; resolve(true); m.close(); });
+  });
+}
+
+/* ---------------- Nhân bản: luôn hỏi trước, KHÔNG lưu gì ----------------
+   Đồng ý thì người gọi mở trang / biểu mẫu nhập với dữ liệu đã chép; chỉ khi bấm Ghi sổ ở đó mới lưu (tránh nhân bản nhầm). */
+export function confirmCopy(what, summaryHtml) {
+  return confirmDialog({
+    title: 'Nhân bản ' + what + '?',
+    html: '<div class="border-l-[3px] border-rule-2 bg-surface px-3 py-2 text-[13.5px] text-ink">' + summaryHtml + '</div>' +
+      '<p class="mt-3">Phần mềm sẽ mở trang nhập với dữ liệu đã chép. <b class="text-ink">Chưa lưu gì</b> cho đến khi bạn kiểm tra, sửa và bấm Ghi sổ.</p>',
+    okText: 'Nhân bản và mở trang nhập',
+    cancelText: 'Hủy'
   });
 }
 

@@ -2,6 +2,22 @@
 import { $, esc, money, icon, duo, download, api, toast, showError, confirmDialog, openModal, freshRoot, busy, LS } from '../ui.js';
 import { S } from '../state.js';
 import { A, capNhat, hienMaDuPhong, goiAuth, oMatKhau, ganOMatKhau, coQuyen } from '../auth.js';
+import { BQ } from '../banquyen.js';
+import { moBaoCaoNhap } from '../canhbao.js';
+
+// Bản quyền (chỉ ở bản đóng gói exe — khi chạy node server.js không bắt kích hoạt nên không hiện)
+function banQuyenSection() {
+  const t = BQ.tt;
+  if (!t || !t.canKichHoat || !t.hopLe) return '';
+  const ngay = (s) => s.split('-').reverse().join('/');
+  return '<section class="sheet" aria-labelledby="h-bq"><div class="sheet-head"><div><h2 id="h-bq" class="sheet-title">Bản quyền</h2>' +
+    '<p class="sheet-note">Phần mềm đã được kích hoạt.</p></div></div>' +
+    '<dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5 px-5 pb-5 text-[13.5px]">' +
+    '<dt class="text-ink-3">Cấp cho</dt><dd class="font-semibold">' + esc(t.ten) + '</dd>' +
+    '<dt class="text-ink-3">Hạn dùng</dt><dd>' + (t.han ? 'đến hết ngày ' + esc(ngay(t.han)) + ' (còn ' + t.conNgay + ' ngày)' : 'Không giới hạn') + '</dd>' +
+    '<dt class="text-ink-3">Mã máy</dt><dd class="font-mono">' + esc(t.maMay) + (t.may ? '' : ' <span class="text-ink-3">(key dùng được trên mọi máy)</span>') + '</dd>' +
+    '</dl></section>';
+}
 
 export function renderSettings(root) {
   root = freshRoot(root);
@@ -25,6 +41,17 @@ export function renderSettings(root) {
       : '<p class="col-span-2 text-[12.5px] text-ink-3 max-sm:col-span-1">' + icon('lock') + ' Chỉ tài khoản Chủ đổi được thông tin này.</p>') +
     '</form></section>' +
 
+    /* ---- Logo đơn vị ---- */
+    '<section class="sheet" aria-labelledby="h-logo"><div class="sheet-head"><div><h2 id="h-logo" class="sheet-title">Logo đơn vị</h2>' +
+    '<p class="sheet-note">Hiện ở đầu menu, màn hình đăng nhập và biểu tượng trên tab trình duyệt. Ảnh PNG, JPG hoặc WEBP, tối đa 2 MB; nên dùng ảnh vuông, nền trắng hoặc trong suốt.</p></div></div>' +
+    '<div class="flex flex-wrap items-center gap-4 px-5 pb-5">' +
+    '<span class="grid size-20 flex-none place-items-center border border-rule bg-white p-1"><img id="logo-xem" src="/api/logo?v=' + (Number(s.logoV) || 0) + '" alt="Logo đơn vị hiện tại" class="block h-full w-full object-contain"></span>' +
+    (coQuyen('cai-dat') ? '<div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" data-act="logo-chon">' + icon('upload') + 'Chọn ảnh logo…</button>' +
+      (s.logoRieng ? '<button type="button" class="btn btn-ghost" data-act="logo-bo">' + icon('refresh') + 'Dùng logo mặc định</button>' : '') + '</div>' +
+      '<input type="file" id="logo-file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1" aria-label="Chọn ảnh logo">'
+      : '<p class="text-[12.5px] text-ink-3">' + icon('lock') + ' Chỉ tài khoản Chủ đổi được logo.</p>') +
+    '</div></section>' +
+
     /* ---- Xuất & sao lưu ---- */
     '<section class="sheet" aria-labelledby="h-xuat"><div class="sheet-head"><div><h2 id="h-xuat" class="sheet-title">Xuất Excel và sao lưu</h2>' +
     '<p class="sheet-note">Dữ liệu tự lưu vào thư mục <b class="font-medium text-ink-2">data</b> của phần mềm sau mỗi thao tác.</p></div></div>' +
@@ -45,6 +72,7 @@ export function renderSettings(root) {
     '<div id="bk-list" class="max-h-[360px] overflow-auto"><p class="px-5 pb-5 text-ink-3">Đang tải danh sách</p></div></section>') +
 
     authSection() +
+    banQuyenSection() +
 
     /* ---- Người đang dùng máy này (ghi vào nhật ký thay đổi) — khi đăng nhập bật thì nhật ký ghi theo tài khoản ---- */
     (A.bat ? '' : '<section class="sheet" aria-labelledby="h-nd"><div class="sheet-head"><div><h2 id="h-nd" class="sheet-title">Người đang dùng máy này</h2>' +
@@ -67,6 +95,23 @@ export function renderSettings(root) {
     const data = {};
     ['tenDonVi', 'diaChi', 'giamDoc', 'keToanTruong', 'thuQuy', 'nguoiLap', 'hinhThucMacDinh'].forEach((k) => { data[k] = fm.elements[k].value.trim(); });
     try { await api('PUT', '/api/settings', data); toast('Đã lưu thông tin in trên phiếu'); } catch (err) { showError(err); }
+  });
+
+  // ---- logo đơn vị ----
+  const logoFile = $('#logo-file', root);
+  if (logoFile) {
+    $('[data-act=logo-chon]', root).addEventListener('click', () => logoFile.click());
+    logoFile.addEventListener('change', async () => {
+      const f = logoFile.files[0];
+      logoFile.value = '';
+      if (!f) return;
+      if (f.size > 2 * 1024 * 1024) { toast('Ảnh lớn hơn 2 MB. Hãy chọn ảnh nhỏ hơn.', 'error'); return; }
+      try { await api('PUT', '/api/logo', await f.arrayBuffer(), true); toast('Đã đổi logo'); } catch (err) { showError(err); }
+    });
+  }
+  const logoBo = $('[data-act=logo-bo]', root);
+  if (logoBo) logoBo.addEventListener('click', async () => {
+    try { await api('DELETE', '/api/logo'); toast('Đã quay về logo mặc định'); } catch (err) { showError(err); }
   });
 
   bindAuthSection(root);
@@ -109,7 +154,7 @@ export function renderSettings(root) {
     const n = (data.entries || []).length;
     if (!(await confirmDialog({
       title: 'Khôi phục dữ liệu',
-      html: 'File sao lưu có <b class="text-ink">' + n + '</b> dòng sổ, <b class="text-ink">' + (data.projects || []).length + '</b> dự án, <b class="text-ink">' + (data.suppliers || []).length + '</b> nhà cung cấp.' +
+      html: 'File sao lưu có <b class="text-ink">' + n + '</b> dòng sổ, <b class="text-ink">' + (data.projects || []).length + '</b> công trình, <b class="text-ink">' + (data.suppliers || []).length + '</b> nhà cung cấp.' +
         '<p class="mt-2">Toàn bộ dữ liệu hiện tại sẽ được thay thế. Phần mềm tự sao lưu dữ liệu hiện tại trước khi thay.</p>',
       okText: 'Khôi phục', danger: true
     }))) return;
@@ -232,14 +277,14 @@ async function previewImport(file, root) {
       '<div class="flex items-center gap-2 font-semibold">' + icon('check', 'text-income') + esc(file.name) + '</div>' +
       '<p class="mt-0.5 text-[12.5px] text-ink-3">Đọc được từ các sheet: ' + esc(st.sheets.join(', ')) + '</p>' +
       '<dl class="mt-3 grid grid-cols-3 gap-2 max-sm:grid-cols-2">' +
-      stat('Dòng sổ thu chi', st.soDong) + stat('Dự án', st.soDuAn) + stat('Nhà cung cấp', st.soNCC) +
+      stat('Dòng sổ thu chi', st.soDong) + stat('Công trình', st.soDuAn) + stat('Nhà cung cấp', st.soNCC) +
       stat('Tổng thu', money(st.tongThu)) + stat('Tổng chi', money(st.tongChi)) + stat('Tồn quỹ', money(st.tonQuy)) +
       '</dl>' + aliasTable(p.biDanh) +
       (p.warnings.length ? '<details class="mt-3 text-[13px]"><summary class="cursor-pointer font-semibold text-caution">' + p.warnings.length + ' điều cần biết khi đọc file</summary>' +
         '<ul class="mt-2 max-h-40 list-disc overflow-auto pl-5 text-ink-2">' + p.warnings.map((w) => '<li>' + esc(w) + '</li>').join('') + '</ul></details>' : '') +
       '<div class="mt-4 flex flex-wrap items-center gap-2">' +
       '<button type="button" class="btn btn-ghost" data-imp="cancel">Hủy</button><span class="flex-1"></span>' +
-      '<button type="button" class="btn btn-secondary" data-imp="merge" title="Giữ dữ liệu hiện có, chỉ thêm các dòng, dự án, nhà cung cấp chưa có">Gộp thêm vào dữ liệu hiện có</button>' +
+      '<button type="button" class="btn btn-secondary" data-imp="merge" title="Giữ dữ liệu hiện có, chỉ thêm các dòng, công trình, nhà cung cấp chưa có">Gộp thêm vào dữ liệu hiện có</button>' +
       (coQuyen('nhap-excel-thay-the') ? '<button type="button" class="btn btn-primary" data-imp="replace">Thay toàn bộ dữ liệu</button>' : '') +
       '</div></div>';
   } catch (err) {
@@ -261,7 +306,8 @@ async function previewImport(file, root) {
     try {
       const r = await api('POST', '/api/import?mode=' + mode + '&ten=' + encodeURIComponent(file.name), buf, true);
       const a = r.result.added;
-      toast('Đã nhập ' + a.entries + ' dòng sổ, ' + a.projects + ' dự án, ' + a.suppliers + ' nhà cung cấp' + (r.result.skipped ? '. Bỏ qua ' + r.result.skipped + ' dòng trùng' : ''));
+      toast('Đã nhập ' + a.entries + ' dòng sổ, ' + a.projects + ' công trình, ' + a.suppliers + ' nhà cung cấp' + (r.result.skipped ? '. Bỏ qua ' + r.result.skipped + ' dòng trùng' : ''));
+      moBaoCaoNhap(r.result.canhBaoNhap, file.name);
     } catch (err) { showError(err); }
     if (b.isConnected) { done(); box.querySelectorAll('[data-imp]').forEach((x) => { x.disabled = false; }); }
   };
@@ -287,7 +333,7 @@ function openReset() {
     title: 'Xóa dữ liệu sổ',
     size: 'small',
     body: '<p class="leading-relaxed text-ink-2">Thao tác này xóa toàn bộ <b class="text-ink">' + S.all.entries.length + ' dòng sổ thu chi</b>. Một bản sao lưu được tạo ngay trước khi xóa.</p>' +
-      '<label class="check mt-4"><input type="checkbox" id="rs-keep" checked>Giữ lại danh mục dự án và nhà cung cấp</label>' +
+      '<label class="check mt-4"><input type="checkbox" id="rs-keep" checked>Giữ lại danh mục công trình và nhà cung cấp</label>' +
       '<label class="field mt-4"><span class="label">Gõ chữ XOA để xác nhận</span><input id="rs-confirm" class="input" autocomplete="off"></label>',
     footer: '<span class="flex-1"></span><button type="button" class="btn btn-ghost" data-act="no">Hủy</button><button type="button" class="btn btn-danger" data-act="yes" disabled>Xóa dữ liệu sổ</button>',
     onMount(el, h) {
@@ -323,7 +369,7 @@ function previewCostImport(file, buf, p, box, root) {
     aliasTable(p.biDanh) +
     (st.trungKhiGop ? '<p class="mt-2 text-[13px] text-ink-2">' + icon('info', 'mr-1 align-[-3px] text-pen') + st.trungKhiGop + ' dòng chi phí đã có sẵn trong phần mềm sẽ được bỏ qua khi gộp.</p>' : '') +
     '<h3 class="mt-4 text-[13.5px] font-semibold">Mã công trình trong file</h3>' +
-    '<p class="text-[12.5px] text-ink-3">Công trình trong phần mềm chính là dự án trong danh mục dự án. Ghép đúng mã để sổ chi phí và sổ thu chi nối được với nhau (công nợ nhà cung cấp).</p>' +
+    '<p class="text-[12.5px] text-ink-3">Công trình trong sổ chi phí và sổ thu chi dùng chung một danh mục công trình. Ghép đúng mã để sổ chi phí và sổ thu chi nối được với nhau (công nợ nhà cung cấp).</p>' +
     '<table class="ledger ledger-compact mt-2"><thead><tr><th>Mã trong file</th><th>Dữ liệu</th><th>Xử lý</th></tr></thead><tbody>' +
     p.ctCodes.map((c) => '<tr><td><span class="code">' + esc(c.ma) + '</span>' + (c.ten ? '<div class="sub">' + esc(c.ten) + '</div>' : '') + '</td>' +
       '<td class="text-[12.5px] text-ink-2">' + [c.soDong ? c.soDong + ' dòng chi phí' : '', c.soQuy ? c.soQuy + ' dòng SO_QUY' : '', 'có trong ' + c.nguon.join(', ')].filter(Boolean).join(' · ') + '</td>' +
@@ -355,7 +401,7 @@ function previewCostImport(file, buf, p, box, root) {
     const soQuy = !!(box.querySelector('#imp-soquy') && box.querySelector('#imp-soquy').checked);
     if (mode === 'replace' && !(await confirmDialog({
       title: 'Thay toàn bộ dữ liệu chi phí',
-      html: 'Sổ chi phí hiện có (<b class="text-ink">' + S.all.costs.length + '</b> dòng) và danh mục chi phí sẽ được thay bằng dữ liệu trong file. Sổ thu chi, danh mục dự án và nhà cung cấp được giữ nguyên.' +
+      html: 'Sổ chi phí hiện có (<b class="text-ink">' + S.all.costs.length + '</b> dòng) và danh mục chi phí sẽ được thay bằng dữ liệu trong file. Sổ thu chi, danh mục công trình và nhà cung cấp được giữ nguyên.' +
         '<p class="mt-2">Phần mềm tự sao lưu dữ liệu cũ trước khi thay.</p>',
       okText: 'Thay dữ liệu chi phí', danger: true
     }))) return;
@@ -366,6 +412,7 @@ function previewCostImport(file, buf, p, box, root) {
       const a = r.result.added;
       toast('Đã nhập ' + a.costs + ' dòng chi phí, ' + a.materials + ' vật tư, ' + a.items + ' hạng mục' + (a.entries ? ', ' + a.entries + ' dòng sổ thu chi' : '') + (a.extPayments ? ', ' + a.extPayments + ' khoản trả ngoài quỹ' : '') + (a.soDuDauKy ? ', ' + a.soDuDauKy + ' số dư đầu kỳ NCC' : '') +
         (r.result.skipped ? '. Bỏ qua ' + r.result.skipped + ' dòng trùng' : ''));
+      moBaoCaoNhap(r.result.canhBaoNhap, file.name);
     } catch (err) {
       showError(err);
       if (b.isConnected) { done(); box.querySelectorAll('[data-imp]').forEach((x) => { x.disabled = false; }); }

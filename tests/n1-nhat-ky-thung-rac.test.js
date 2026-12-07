@@ -74,7 +74,7 @@ test('N1.2 mọi thêm / sửa / xóa đều vào nhật ký: thời điểm, ng
     assert.deepEqual(items.map((a) => a.action), ['sua', 'them']);
     assert.match(items[0].note, /NK_DA → NK_DA2, cập nhật 1 chỗ/);
     // phiếu nhập: thêm, sửa, xóa → cùng số phiếu (phieuId)
-    const c0 = db.costs[0];
+    const c0 = db.costs.find((c) => !/chuaxacdinh/i.test(String(c.maVT || "").replace(/[^a-z]/gi, ""))); // mã "chưa xác định" bị chặn khi lưu
     const slip = { header: { ngay: '2026-09-23', maCT: c0.maCT, maNCC: c0.maNCC, maHM: c0.maHM }, lines: [{ dienGiai: 'A', soLuong: 2, donGia: 1000 }, { dienGiai: 'B', soLuong: 1, donGia: 500 }] };
     const s1 = await srv.ok('POST', '/api/cost-slips', slip);
     slip.lines[1].donGia = 700;

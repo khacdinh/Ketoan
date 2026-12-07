@@ -1,5 +1,5 @@
 /* Sổ chi phí công trình (tương đương sheet NHATKYCHUNG): lọc, tìm, sửa trực tiếp, tổng cuối bảng. */
-import { $, esc, money, fdate, icon, highlight, download, periodControls, bindPeriodControls, syncPeriodControls, refreshPeriod, freshRoot, debounce, setDateValue,
+import { $, esc, money, fdate, icon, confirmCopy, highlight, download, periodControls, bindPeriodControls, syncPeriodControls, refreshPeriod, freshRoot, debounce, setDateValue,
   api, toast, showError, confirmDialog, openModal, dateField, focusInput, fieldError, busy, LS, setPageActions, densityToggle, bindDensity } from '../ui.js';
 import { coQuyen } from '../auth.js';
 import { S, saveFilter, costProjects, costDatalists, resolveCode, resolveItem, materialByCode, itemByCode, houseByCode, projectByCode, supplierByCode, groupName, allCostLedger } from '../state.js';
@@ -133,7 +133,10 @@ export function renderCostLedger(root) {
     else if (act === 'all') { shown = Infinity; draw(true); }
     else if (act === 'edit' && c) openCostLineForm(c);
     else if (act === 'dup' && c) {
-      try { await api('POST', '/api/costs', payloadOf(c, { nguon: 'nhan ban' })); toast('Đã nhân bản dòng (cùng phiếu)'); } catch (err) { showError(err); }
+      // chỉ hỏi và mở trang nhập với dòng đã chép (chưa lưu); ghi sổ ở trang đó
+      const r = allCostLedger().find((x) => x.id === c.id) || c;
+      if (await confirmCopy('dòng chi phí', '<b>' + fdate(c.ngay) + '</b> · ' + esc(c.maCT || '') + (c.maNCC ? ' · ' + esc(r.tenNCC || c.maNCC) : '') +
+        '<br>' + esc(c.maVT ? c.maVT + ' ' + (r.tenVT || '') : c.dienGiai || '') + '<br>Thành tiền <b>' + money(c.thanhTien) + ' đ</b>')) location.hash = '#/cp-nhap?nhanbandong=' + c.id;
     } else if (act === 'del' && c) {
       if (!(await confirmDialog({ trash: true, title: 'Xóa dòng chi phí', html: 'Xóa dòng ngày <b class="text-ink">' + fdate(c.ngay) + '</b>, ' + esc(c.maVT || c.dienGiai) + ', thành tiền <b class="text-ink">' + money(c.thanhTien) + ' đ</b>?', hauQua: hauQuaCongNo(c.maNCC, -(c.thanhTien || 0), c.maCT), okText: 'Xóa dòng', danger: true }))) return;
       try { await api('DELETE', '/api/costs/' + c.id); toast('Đã xóa dòng chi phí, chuyển vào Thùng rác'); } catch (err) { showError(err); }
@@ -247,7 +250,7 @@ function drawRows(root, f) {
     (filtered ? 'Tổng chi phí theo bộ lọc' : 'Tổng chi phí') + ' · <b class="text-ink">' + res.rows.length + '</b>' + (filtered ? ' / ' + S.costLedger.length : '') + ' dòng</div><div class="text-[22px] font-bold tabular-nums">' + money(res.total) + ' đ</div></div>' +
     KT.LOAI_CP.map((l) => tile(l + pct(res.byLoai[l] || 0), res.byLoai[l] || 0)).join('') + '</div>';
   // dòng "Đang lọc": từng điều kiện là một nhãn, bấm ✕ để bỏ; Xóa lọc bỏ hết
-  const nm = (list, ma, k) => { const x = list.find((y) => KT.keyOf(y.ma) === KT.keyOf(ma)); return x ? (k === 'ma' ? x.ma : x.ten) : ma; };
+  const nm = (list, ma, k) => { if (ma === '__none__') return 'không ghi'; const x = list.find((y) => KT.keyOf(y.ma) === KT.keyOf(ma)); return x ? (k === 'ma' ? x.ma : x.ten) : ma; };
   const chips = [];
   if (f.from || f.to) chips.push(['period', 'Kỳ ' + KT.describeRange(f.from, f.to).replace(/^Từ ngày /, '').replace(' đến ngày ', ' – ')]);
   if (f.nha) chips.push(['nha', 'Nhà/lô: ' + (f.nha === '__none__' ? 'không gán' : nm(S.db.houses, f.nha, 'ma'))]);
@@ -289,7 +292,7 @@ function moDvt(btn) {
   const pop = document.createElement('div');
   pop.id = 'dvt-pop';
   pop.className = 'menu !min-w-[200px] p-2';
-  pop.innerHTML = '<div class="px-2 pb-1 text-[11.5px] font-bold text-ink-3">Số lượng theo đơn vị tính</div>' +
+  pop.innerHTML = '<div class="px-2 pb-1 text-[12px] font-bold text-ink-3">Số lượng theo đơn vị tính</div>' +
     units.map((u) => '<div class="flex justify-between gap-6 px-2 py-0.5 text-[13px] tabular-nums"><span>' + esc(u || '(không ĐVT)') + '</span><b>' + KT.fmtQty(slState.slTheoDvt[u]) + '</b></div>').join('');
   document.body.appendChild(pop);
   const r = btn.getBoundingClientRect();
@@ -348,6 +351,16 @@ function inlineEdit(td) {
   if (!c) return;
   if (KT.isLockedDate(S.all, c.ngay)) { moKyKhoa(c.ngay, 'sửa'); return; }
   const field = td.dataset.edit;
+  // hạng mục (và nhóm) của dòng có mã vật tư lấy theo Danh mục vật tư: không sửa riêng ở dòng để khỏi lệch dữ liệu
+  if (field === 'maHM' && c.maVT) {
+    const mm = materialByCode(c.maVT);
+    if (mm && mm.maHM && KT.findCostItem(S.db, mm.maHM)) { toast('Hạng mục của dòng này lấy theo vật tư ' + mm.ma + '. Muốn đổi, sửa hạng mục của vật tư ở Danh mục > Vật tư.', 'info'); return; }
+  }
+  // loại chi phí lấy theo hạng mục (đã đặt Loại chi phí ở danh mục): không sửa riêng từng dòng
+  if (field === 'loaiCP') {
+    const hm = KT.findCostItem(S.db, c.maHM);
+    if (hm && KT.normLoaiCP(hm.loaiCP)) { toast('Loại CP của dòng này theo hạng mục ' + hm.ten + ' (' + KT.normLoaiCP(hm.loaiCP) + '). Muốn đổi, sửa Loại chi phí của hạng mục ở Danh mục > Vật tư, hạng mục.', 'info'); return; }
+  }
   const old = td.innerHTML;
   let input;
   if (field === 'loaiCP') {
@@ -457,6 +470,25 @@ export function openCostLineForm(c) {
       bindAttach(el);
       const fm = $('#cl-form', el);
       const g = (n) => fm.elements[n];
+      // Có mã vật tư đã gắn hạng mục: hạng mục của dòng theo vật tư (hiện tên, không sửa)
+      const hmTheoVT = () => {
+        const mm = g('maVT').value.trim() ? materialByCode(resolveCode(S.db.materials, g('maVT').value)) : null;
+        const it = mm && mm.maHM ? KT.findCostItem(S.db, mm.maHM) : null;
+        const f = g('maHM');
+        if (it) { f.value = it.ten; f.readOnly = true; f.title = 'Theo vật tư ' + mm.ma + '. Đổi ở Danh mục > Vật tư'; } else { f.readOnly = false; f.title = ''; }
+        loaiTheoHM();
+      };
+      // Loại CP theo hạng mục đã đặt Loại chi phí (hiện loại đó, không chọn được)
+      const loaiTheoHM = () => {
+        const hm = KT.findCostItem(S.db, g('maHM').value.trim());
+        const l = hm ? KT.normLoaiCP(hm.loaiCP) : '';
+        const s = g('loaiCP');
+        if (l) { s.value = l; s.disabled = true; s.title = 'Theo hạng mục ' + hm.ten + '. Đổi ở Danh mục > Vật tư, hạng mục'; } else { s.disabled = false; s.title = ''; }
+      };
+      g('maHM').addEventListener('change', loaiTheoHM);
+      g('maVT').addEventListener('input', hmTheoVT);
+      g('maVT').addEventListener('change', hmTheoVT);
+      hmTheoVT();
       // Tự điền ô còn lại như ở phiếu nhập; ĐG có số lẻ (từ Excel) thì Thành tiền là gốc
       const so = { soLuong: g('soLuong').value, donGia: g('donGia').value, thanhTien: g('thanhTien').value,
         ttTuDong: !KT.isKhoan(c) && Number.isInteger(Number(c.donGia)), dgTuDong: !KT.isKhoan(c) && !Number.isInteger(Number(c.donGia)) };

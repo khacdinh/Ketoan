@@ -1,6 +1,7 @@
 /* Phiếu nhập chi phí (tương đương sheet PHIEU_NHAP + macro GhiPhieuNhap):
  * khai báo đầu phiếu một lần, rồi nhập nhiều dòng Mã VT × Số lượng × Đơn giá (hoặc chỉ Thành tiền cho khoản khoán). */
-import { $, $$, esc, money, fdate, icon, api, toast, showError, confirmDialog, freshRoot, debounce, dateField, highlight, LS, focusInput, fieldError, busy, setPageTags, densityToggle, bindDensity } from '../ui.js';
+import { luuCoCanhBao } from '../canhbao.js';
+import { $, $$, esc, money, fdate, icon, api, toast, showError, confirmDialog, confirmCopy, freshRoot, debounce, dateField, highlight, LS, focusInput, fieldError, busy, setPageTags, densityToggle, bindDensity } from '../ui.js';
 import { printSlip } from '../print.js';
 import { hauQuaCongNo } from '../congno.js';
 import { S, costDatalists, resolveCode, resolveItem, materialByCode, itemByCode, houseByCode, projectByCode, supplierByCode, groupName, houseListOptions, allCostLedger } from '../state.js';
@@ -11,14 +12,40 @@ import { attachBlock, bindAttach, pendingBlock, bindPending, pendingFiles, clear
 
 const KT = window.KT;
 const PENDING = 'cp-moi'; // khóa danh sách file chờ của phiếu mới đang lập
-const ENTER_COLS = ['maVT', 'dienGiai', 'soLuong', 'donGia', 'thanhTien'];
+const ENTER_COLS = ['ct', 'maVT', 'dienGiai', 'soLuong', 'donGia', 'thanhTien'];
 const has = (v) => String(v == null ? '' : v).trim() !== '';
 
 // Bản nháp giữ lại khi chuyển màn hình hoặc khi dữ liệu được tải lại (thêm nhanh danh mục...)
 let draft = LS.get('cp.draft', null);
+// Phiếu MỚI đang nhập dở chỉ sống trong lúc còn ở trang này (và qua các lần trang tự vẽ lại khi dữ liệu đổi, vd vừa thêm vật tư).
+// Rời trang rồi quay lại, hoặc mở lại phần mềm → phiếu mới tinh, trống nhà cung cấp / công trình / dòng hàng (không giữ lại để khỏi ghi nhầm).
+// Phiếu đang sửa / nhân bản vẫn giữ bản nháp như cũ.
+function boPhieuMoiDangNhap() {
+  if (!draft || draft.mode !== 'new') return;
+  draft = null;
+  LS.set('cp.draft', null);
+}
+boPhieuMoiDangNhap();
+const soMH = (ngay) => KT.soChungTuTiep(S.all, 'mh', ngay).soPhieu;
+const trangCua = (url) => String(url || '').split('#')[1] ? String(url).split('#')[1].replace(/^\/?/, '').split('?')[0] : '';
+window.addEventListener('hashchange', (e) => { if (trangCua(e.oldURL) === 'cp-nhap' && trangCua(e.newURL) !== 'cp-nhap') boPhieuMoiDangNhap(); });
 let pendingFocus = null;
 
-function blankLine() { return { maVT: '', dienGiai: '', soLuong: '', donGia: '', thanhTien: '', ttTuDong: false, dgTuDong: false, hm: '', loaiCP: '', goiY: '' }; }
+// Hạng mục của vật tư (gắn sẵn ở Danh mục vật tư, kéo theo nhóm chi phí): dòng có mã vật tư luôn theo hạng mục này
+function hmCuaVatTu(maVT) {
+  const m = maVT && String(maVT).trim() ? materialByCode(String(maVT).trim()) : null;
+  return m && m.maHM ? KT.findCostItem(S.db, m.maHM) : null;
+}
+
+// nhà / khu dùng chung của một công trình (tự điền khi chọn công trình cho dòng)
+function chungCua(ct) {
+  const x = ct ? S.db.houses.find((h) => h.chung && KT.keyOf(h.maCT) === KT.keyOf(ct)) : null;
+  return x ? x.ma : '';
+}
+
+function blankLine() { return { ct: '', nha: '', maVT: '', dienGiai: '', soLuong: '', donGia: '', thanhTien: '', ttTuDong: false, dgTuDong: false, hmCu: '', goiY: '' }; }
+// Dòng trống mới LUÔN để trống công trình, nhà / khu: không chép từ dòng trên, phải chọn lại từng dòng để không sót / nhầm
+function dongMoiTheo() { return blankLine(); }
 function isBlank(l) { return !has(l.maVT) && !has(l.dienGiai) && !has(l.soLuong) && !has(l.donGia) && !has(l.thanhTien); }
 
 // SL / ĐG / Thành tiền của dòng theo quy tắc chung (KT.costFromInput); số sai -> { loi, cot }
@@ -53,10 +80,10 @@ function slipLines(phieuId) {
 
 function headerFromLine(c) {
   const it = itemByCode(c.maHM);
-  return { ngay: c.ngay, maCT: c.maCT || '', maNha: c.maNha || '', maNCC: c.maNCC || '', soPhieu: c.soPhieu || '', hm: it ? it.ten : '' };
+  return { ngay: c.ngay, maCT: c.maCT || '', maNha: c.maNha || '', maNCC: c.maNCC || '', soPhieu: c.soPhieu || '' };
 }
 
-function lineFromCost(c, headHM) {
+function lineFromCost(c, headCT) {
   const it = itemByCode(c.maHM);
   const ten = it ? it.ten : c.maHM;
   return {
@@ -64,37 +91,41 @@ function lineFromCost(c, headHM) {
     // ĐG có số lẻ (từ file Excel): ô tiền chỉ hiện số chẵn, nên giữ Thành tiền làm gốc để lưu lại không lệch đồng nào
     // dòng theo khoản: Thành tiền là số người dùng gõ (không phải SL × ĐG) — không được tự xóa khi sửa ô khác
     ttTuDong: !KT.isKhoan(c) && Number.isInteger(Number(c.donGia)), dgTuDong: !KT.isKhoan(c) && !Number.isInteger(Number(c.donGia)),
-    hm: ten && ten !== headHM ? ten : '', loaiCP: c.loaiCP !== KT.defaultLoaiCP(S.db, c.maVT, c.maHM) ? c.loaiCP : '', goiY: ''
+    // công trình riêng của dòng: chỉ ghi khi khác công trình đầu phiếu (nhà / khu của dòng đó giữ ngầm để không mất khi lưu lại)
+    ct: c.maCT && KT.keyOf(c.maCT) !== KT.keyOf(headCT) ? c.maCT : '', nha: c.maCT && KT.keyOf(c.maCT) !== KT.keyOf(headCT) ? (c.maNha || '') : '',
+    // dòng cũ không có vật tư (khoản nhân công, phí...): giữ hạng mục đã lưu để sửa lại phiếu không mất; dòng có vật tư thì theo vật tư
+    hmCu: hmCuaVatTu(c.maVT) ? '' : ten || '', goiY: '',
+    // cảnh báo đã xác nhận "Vẫn lưu" (giữ khi sửa phiếu; server chỉ giữ loại còn đang cảnh báo)
+    xacNhan: c.xacNhan || null
   };
 }
 
 // Dựng trạng thái phiếu theo địa chỉ: mới / sửa phiếu / nhân bản phiếu. banSaoLuu: bỏ qua bản đang sửa dở, lấy đúng dữ liệu đã lưu
 function stateKey(params) {
-  const mode = params.phieu ? 'edit' : params.nhanban ? 'dup' : 'new';
-  return mode + ':' + (params.phieu || params.nhanban || '');
+  const mode = params.phieu ? 'edit' : params.nhanban || params.nhanbandong ? 'dup' : 'new';
+  return mode + ':' + (params.phieu || params.nhanban || params.nhanbandong || '') + (params.nhanbandong ? ':dong' : '');
 }
 function initialState(params, banSaoLuu) {
-  const mode = params.phieu ? 'edit' : params.nhanban ? 'dup' : 'new';
+  const mode = params.phieu ? 'edit' : params.nhanban || params.nhanbandong ? 'dup' : 'new';
   const key = stateKey(params);
   if (!banSaoLuu && draft && draft.key === key) return draft;
   if (mode === 'new') {
-    const last = LS.get('cp.lastHeader', null);
-    return { key, mode, header: Object.assign({ ngay: KT.todayISO(), maCT: '', maNha: '', maNCC: '', soPhieu: '', hm: '' }, last || {}, { soPhieu: '' }), lines: [blankLine()] };
+    // Phiếu mới: nhà cung cấp, công trình, nhà / khu đều để trống, không nhớ từ phiếu trước hay từ công trình đang chọn ở thanh trên
+    // (phải tự chọn để không ghi nhầm khi quên đổi). Ngày luôn là hôm nay.
+    return { key, mode, header: { ngay: KT.todayISO(), maNCC: '', maCT: '', maNha: '', soPhieu: '', soTuDong: true }, lines: [blankLine()] };
   }
-  const lines = slipLines(params.phieu || params.nhanban);
+  // nhanbandong = nhân bản MỘT dòng chi phí (từ Sổ chi phí) thành phiếu mới chưa lưu
+  const lines = params.nhanbandong ? allCostLedger().filter((c) => String(c.id) === String(params.nhanbandong)) : slipLines(params.phieu || params.nhanban);
   if (!lines.length) return { key, mode: 'missing', header: {}, lines: [] };
-  // hạng mục mặc định = hạng mục xuất hiện nhiều nhất trong phiếu
-  const count = new Map();
-  lines.forEach((c) => count.set(c.maHM, (count.get(c.maHM) || 0) + 1));
-  const topHM = Array.from(count.entries()).sort((a, b) => b[1] - a[1])[0][0];
-  const header = headerFromLine(lines[0]);
-  header.hm = (itemByCode(topHM) || {}).ten || '';
-  if (mode === 'dup') { header.ngay = KT.todayISO(); header.soPhieu = ''; }
-  return { key, mode, phieuId: params.phieu || null, nhap: mode === 'edit' && KT.isDraft(lines[0]), header, lines: lines.map((c) => lineFromCost(c, header.hm)).concat([blankLine()]) };
+  const header = Object.assign(headerFromLine(lines[0]), { maCT: '', maNha: '' }); // công trình, nhà / khu ghi ở từng dòng
+  if (mode === 'dup') { header.ngay = KT.todayISO(); header.soPhieu = ''; header.soTuDong = true; }
+  const dong = lines.map((c) => lineFromCost(c, ''));
+  if (mode === 'dup') dong.forEach((l) => { l.xacNhan = null; }); // phiếu nhân bản là phiếu mới: xác nhận lại nếu có cảnh báo
+  return { key, mode, phieuId: params.phieu || null, nhap: mode === 'edit' && KT.isDraft(lines[0]), header, lines: dong.concat([blankLine()]) };
 }
 
 // Phiếu sửa / nhân bản đang có thay đổi chưa lưu (so với dữ liệu đã lưu): vd đã bấm × xóa một dòng
-const noiDung = (st) => JSON.stringify({ h: st.header, l: st.lines.filter((l) => !isBlank(l)).map((l) => [l.maVT, l.dienGiai, l.soLuong, l.donGia, l.thanhTien, l.hm, l.loaiCP]) });
+const noiDung = (st) => JSON.stringify({ h: Object.assign({}, st.header, st.header.soTuDong ? { soPhieu: '' } : {}), l: st.lines.filter((l) => !isBlank(l)).map((l) => [l.ct, l.maVT, l.dienGiai, l.soLuong, l.donGia, l.thanhTien, l.hmCu, l.nha]) });
 function coThayDoi(params) {
   const key = stateKey(params);
   if (!draft || draft.key !== key || draft.mode === 'new') return false;
@@ -111,6 +142,8 @@ async function moLaiDaLuu(params, hash) {
 }
 
 function saveDraft(st) {
+  // form cũ bị gỡ khi rời trang còn bắn sự kiện change (freshRoot): không được ghi lại bản nháp vừa bỏ
+  if (trangCua(location.hash) !== 'cp-nhap') return;
   draft = st;
   const hasData = st.lines.some((l) => !isBlank(l));
   LS.set('cp.draft', hasData || st.mode !== 'new' ? st : null);
@@ -131,6 +164,8 @@ export function renderCostEntry(root) {
   const h = st.header;
   const editing = st.mode === 'edit';
   const editingPosted = editing && !st.nhap;
+  // phiếu mới / nhân bản: số phiếu tự đánh theo trang Đánh số chứng từ (MH0210/10) cho tới khi người dùng gõ số khác
+  if (!editing && (h.soTuDong || (h.soTuDong === undefined && !h.soPhieu))) { h.soTuDong = true; h.soPhieu = soMH(h.ngay); }
   const lockedSlip = editing && KT.isLockedDate(S.all, h.ngay); // phiếu thuộc tháng đã khóa sổ: chỉ xem // phiếu đã ghi sổ: chỉ Lưu thay đổi; phiếu mới / nháp: Lưu nháp hoặc Ghi sổ
 
   root.innerHTML =
@@ -143,13 +178,11 @@ export function renderCostEntry(root) {
     (st.mode !== 'new' && coThayDoi(params) ? '<div class="banner mx-4 mt-3 !bg-caution-soft !text-ink" role="note">' + icon('warnTri', 'text-caution') +
       '<span class="flex-1">Phiếu đang có thay đổi <b class="font-bold">chưa lưu</b>. Bấm Lưu để giữ, hoặc mở lại phiếu như đã lưu.</span>' +
       '<button type="button" class="btn btn-ghost btn-sm" data-act="reload-slip">' + icon('refresh') + 'Mở lại bản đã lưu</button></div>' : '') +
-    '<form id="cp-head" class="grid grid-cols-2 gap-x-3 gap-y-2.5 px-3 py-3 md:gap-x-4 md:px-4 lg:grid-cols-3 xl:grid-cols-6" novalidate autocomplete="off">' +
+    '<form id="cp-head" class="grid grid-cols-2 gap-x-3 gap-y-2.5 px-3 py-3 md:gap-x-4 md:px-4 lg:grid-cols-3" novalidate autocomplete="off">' +
     '<label class="field"><span class="label">Ngày <b class="req">*</b></span>' + dateField({ name: 'ngay', value: h.ngay, required: true, label: 'Ngày' }) + '<span class="hint"></span></label>' +
-    headField('maCT', 'Công trình', h.maCT, 'dl-projects', 'Gõ mã hoặc tên công trình', true) +
-    headField('maNha', 'Nhà / khu', h.maNha, 'dl-nha', 'Để trống = dùng chung', false) +
     headField('maNCC', 'Nhà cung cấp', h.maNCC, 'dl-suppliers', 'Gõ mã hoặc tên', true) +
-    '<label class="field"><span class="label">Số phiếu / chuyến</span><input name="soPhieu" class="input" value="' + esc(h.soPhieu) + '" placeholder="Số phiếu giao hàng, số chuyến..."><span class="hint"></span></label>' +
-    headField('hm', 'Hạng mục mặc định', h.hm, 'dl-hm', 'Hạng mục cho cả phiếu', true) +
+    '<div class="field"><span class="label">Số phiếu</span><div class="flex gap-2"><input name="soPhieu" class="input min-w-0" value="' + esc(h.soPhieu) + '" placeholder="VD: MH0210/10, số phiếu giao hàng" aria-label="Số phiếu">' +
+    (lockedSlip ? '' : '<button type="button" class="btn btn-secondary flex-none" data-act="so-moi" title="Lấy số phiếu kế tiếp (theo trang Đánh số chứng từ)">Số mới</button>') + '</div><span class="hint"></span></div>' +
     '</form></section>' +
 
     '<section class="sheet overflow-hidden" aria-labelledby="h-dong">' +
@@ -157,10 +190,10 @@ export function renderCostEntry(root) {
     '<span class="min-w-0 flex-1 text-[12px] text-ink-3">Mã VT tự điền tên, ĐVT và giá lần trước · Số lượng nhận <b class="font-medium text-ink-2">2,5</b> hoặc <b class="font-medium text-ink-2">10+5</b> · Đơn giá nhận <b class="font-medium text-ink-2">50tr</b>, <b class="font-medium text-ink-2">300k</b> · ' +
     'Không có đơn giá (nhân công, hóa đơn chỉ ghi tổng): để trống Số lượng, Đơn giá, chỉ nhập <b class="font-medium text-ink-2">Thành tiền</b>.</span>' + densityToggle() + '</div>' +
     '<div class="scroll-x overflow-x-auto"><table class="ledger grid-entry" id="cp-lines">' +
-    '<thead><tr><th class="num w-8">#</th><th class="w-[120px] min-w-[110px]">Mã vật tư</th><th>Tên vật tư</th><th class="w-[52px]">ĐVT</th><th>Diễn giải / quy cách</th>' +
-    '<th class="num w-[84px] min-w-[76px]">Số lượng</th><th class="num w-[112px] min-w-[100px]">Đơn giá</th><th class="num money w-[124px] min-w-[116px]">Thành tiền</th><th class="w-[130px] min-w-[110px]">Hạng mục riêng</th><th class="w-[124px] min-w-[110px]">Loại CP</th><th class="w-[56px]"><span class="sr-only">Nhân bản, xóa dòng</span></th></tr></thead>' +
+    '<thead><tr><th class="num w-8">#</th><th class="w-[170px] min-w-[120px]" title="Công trình của dòng (bắt buộc)">Công trình <b class="req">*</b></th><th class="w-[140px] min-w-[90px]" title="Để trống = không gán nhà / khu">Nhà / khu</th><th class="min-w-[120px]">Mã vật tư</th><th class="w-[190px] min-w-[110px]">Tên vật tư</th><th class="w-[52px]">ĐVT</th><th class="w-[170px] min-w-[110px]">Diễn giải / quy cách</th>' +
+    '<th class="num w-[84px] min-w-[76px]">Số lượng</th><th class="num w-[112px] min-w-[100px]">Đơn giá</th><th class="num money w-[124px] min-w-[116px]">Thành tiền</th><th class="min-w-[130px]" title="Lấy theo mã vật tư (đổi ở Danh mục > Vật tư)">Nhóm › Hạng mục</th><th class="w-[56px]"><span class="sr-only">Nhân bản, xóa dòng</span></th></tr></thead>' +
     '<tbody id="cp-body"></tbody>' +
-    '<tfoot><tr><td colspan="7" class="text-right" id="cp-total-label">Tổng phiếu</td><td class="num money"><span class="dbl" id="cp-total">0</span></td><td colspan="3" class="font-normal text-[12.5px] text-ink-3" id="cp-words"></td></tr></tfoot>' +
+    '<tfoot><tr><td colspan="9" class="text-right" id="cp-total-label">Tổng phiếu</td><td class="num money"><span class="dbl" id="cp-total">0</span></td><td colspan="2" class="font-normal text-[12.5px] text-ink-3" id="cp-words"></td></tr></tfoot>' +
     '</table></div>' +
     '<div class="flex flex-wrap items-center gap-2 border-t border-rule px-4 py-2.5">' +
     '<button type="button" class="btn btn-secondary btn-sm" data-act="add-row">' + icon('plus') + 'Thêm dòng</button>' +
@@ -196,12 +229,14 @@ export function renderCostEntry(root) {
     const ngayCu = h.ngay;
     h.ngay = get('ngay').value;
     if (h.ngay !== ngayCu) refreshTags();
-    h.maCT = get('maCT').value.trim();
-    h.maNha = get('maNha').value.trim();
     h.maNCC = get('maNCC').value.trim();
-    h.soPhieu = get('soPhieu').value.trim();
-    h.hm = get('hm').value.trim();
+    const so = get('soPhieu').value.trim();
+    if (so !== h.soPhieu) h.soTuDong = false; // người dùng gõ số khác (số phiếu giao hàng…): thôi tự đánh
+    h.soPhieu = so;
+    if (h.soTuDong && h.ngay !== ngayCu) { h.soPhieu = soMH(h.ngay); get('soPhieu').value = h.soPhieu; }
+    hintSo();
   }
+  function hintSo() { setHint('soPhieu', h.soTuDong ? 'Số tự đánh. Gõ số khác nếu cần (vd số phiếu giao hàng)' : ''); }
   function hintOf(name) { return get(name).closest('.field').querySelector('.hint'); }
   // Không ghi lại khi nội dung y hệt: bấm vào liên kết trong gợi ý làm ô nhập mất tiêu điểm → sự kiện change vẽ lại gợi ý
   // ngay giữa lúc nhấn chuột, liên kết bị thay mới và cú bấm không tới được.
@@ -209,73 +244,33 @@ export function renderCostEntry(root) {
 
   function refreshHeaderHints() {
     // công trình
-    const p = h.maCT ? projectByCode(h.maCT) : null;
-    if (!h.maCT) setHint('maCT', '');
-    else if (p) setHint('maCT', esc(p.ten), 'good');
-    else setHint('maCT', 'Chưa có trong danh mục. <a href="#" data-act="add-ct">Thêm công trình này</a>', 'bad');
-    // nhà
-    const nha = h.maNha ? houseByCode(h.maNha) : null;
-    if (!h.maNha) {
-      const chung = S.db.houses.find((x) => x.chung && KT.keyOf(x.maCT) === KT.keyOf(h.maCT));
-      setHint('maNha', p ? (chung ? 'Trống = không gán nhà. Nhà dùng chung: <a href="#" data-act="use-chung" data-ma="' + esc(chung.ma) + '">' + esc(chung.ma) + '</a>' :
-        'Chưa có nhà nào của công trình. <a href="#" data-act="add-nha">Thêm nhà</a>') : '');
-    } else if (!nha) setHint('maNha', 'Chưa có trong danh mục. <a href="#" data-act="add-nha">Thêm nhà này</a>', 'bad');
-    else if (p && nha.maCT && KT.keyOf(nha.maCT) !== KT.keyOf(p.ma)) setHint('maNha', 'Nhà này thuộc công trình ' + esc(nha.maCT), 'bad');
-    else setHint('maNha', esc(nha.ten) + (nha.chung ? ' (dùng chung)' : ''), 'good');
     // NCC + công nợ
     const s = h.maNCC ? supplierByCode(h.maNCC) : null;
     if (!h.maNCC) setHint('maNCC', '');
     else if (!s) setHint('maNCC', 'Chưa có trong danh mục. <a href="#" data-act="add-ncc">Thêm nhà cung cấp này</a>', 'bad');
     else {
-      const d = KT.debtOf(S.db, s.ma, p ? p.ma : '');
+      const d = KT.debtOf(S.db, s.ma, '');
       let txt = esc(s.ten) + (s.loai ? ' · ' + esc(s.loai) : '');
-      if (d) txt += '<br>' + (d.conLai > 0 ? 'Còn nợ ' : d.conLai < 0 ? 'Ứng dư ' : 'Đã tất toán') + (d.conLai ? '<b class="font-semibold tabular-nums">' + money(Math.abs(d.conLai)) + ' đ</b>' : '') + (p ? ' tại công trình này' : '');
+      if (d) txt += '<br>' + (d.conLai > 0 ? 'Còn nợ ' : d.conLai < 0 ? 'Ứng dư ' : 'Đã tất toán') + (d.conLai ? '<b class="font-semibold tabular-nums">' + money(Math.abs(d.conLai)) + ' đ</b>' : '') + '';
       setHint('maNCC', txt, 'good');
     }
-    // hạng mục
-    const it = h.hm ? KT.findCostItem(S.db, h.hm) : null;
-    if (!h.hm) setHint('hm', 'Dòng không ghi hạng mục riêng sẽ lấy hạng mục này');
-    else if (it) setHint('hm', 'Thuộc nhóm ' + esc(groupName(it.maNhom) || '(chưa có nhóm)'), 'good');
-    else setHint('hm', 'Chưa có trong danh mục. <a href="#" data-act="add-hm" data-for="head">Thêm hạng mục này</a>', 'bad');
   }
 
-  function refreshNhaList() {
-    const dl = $('#dl-nha', root);
-    if (dl) dl.innerHTML = houseListOptions(projectByCode(h.maCT) ? projectByCode(h.maCT).ma : '');
-  }
   // Datalist vật tư: vật tư của hạng mục đang chọn lên đầu (giống danh sách lọc theo hạng mục của file Excel)
   function refreshVtList() {
-    const it = KT.findCostItem(S.db, h.hm);
-    const k = it ? KT.keyOf(it.ma) : '';
-    const list = S.db.materials.slice().sort((a, b) => (KT.keyOf(b.maHM) === k) - (KT.keyOf(a.maHM) === k));
+    const list = S.db.materials.slice();
     $('#dl-vt', root).innerHTML = list.map((m) => '<option value="' + esc(m.ma) + '">' + esc(m.ten + (m.dvt ? ' · ' + m.dvt : '')) + '</option>').join('');
   }
 
   form.addEventListener('input', () => { readHeader(); saveDraft(st); });
+  get('soPhieu').addEventListener('focus', () => { if (h.soTuDong) get('soPhieu').select(); }); // gõ số phiếu giao hàng thì thay hẳn số tự đánh
   form.addEventListener('change', (e) => {
     const n = e.target.name;
-    if (n === 'maCT') {
-      get('maCT').value = resolveCode(S.db.projects, get('maCT').value);
-      readHeader();
-      const p = projectByCode(h.maCT);
-      const nha = h.maNha ? houseByCode(h.maNha) : null;
-      if (p && (!h.maNha || (nha && KT.keyOf(nha.maCT) !== KT.keyOf(p.ma)))) {
-        const chung = S.db.houses.find((x) => x.chung && KT.keyOf(x.maCT) === KT.keyOf(p.ma));
-        get('maNha').value = chung ? chung.ma : '';
-      }
-      refreshNhaList();
-    }
     if (n === 'maNCC') get('maNCC').value = resolveCode(S.db.suppliers, get('maNCC').value);
-    if (n === 'maNha') get('maNha').value = resolveCode(S.db.houses, get('maNha').value);
-    if (n === 'hm') {
-      const it = KT.findCostItem(S.db, get('hm').value);
-      if (it) get('hm').value = it.ten;
-    }
     readHeader();
     saveDraft(st);
     refreshHeaderHints();
-    if (n === 'hm') refreshVtList();
-    if (n === 'hm' || n === 'maNCC') st.lines.forEach((l, i) => { updateRow(i); });
+    if (n === 'maNCC') st.lines.forEach((l, i) => { updateRow(i); });
   });
 
   /* ---------- các dòng ---------- */
@@ -283,17 +278,18 @@ export function renderCostEntry(root) {
     const cell = (col, val, cls, extra) => '<input class="cell' + (cls ? ' ' + cls : '') + '" data-col="' + col + '" data-row="' + i + '" value="' + esc(val) + '"' + (extra || '') + '>';
     return '<tr data-row="' + i + '">' +
       '<td class="num text-ink-3">' + (i + 1) + '</td>' +
+      '<td data-l="Công trình">' + cell('ct', l.ct, 'font-semibold', ' list="dl-projects" placeholder="Mã công trình" aria-label="Công trình dòng ' + (i + 1) + '" autocomplete="off"') + '</td>' +
+      '<td data-l="Nhà / khu">' + cell('nha', l.nha || '', '', ' list="dl-nha" placeholder="—" aria-label="Nhà / khu dòng ' + (i + 1) + '" autocomplete="off"') + '</td>' +
       '<td data-l="Mã vật tư">' + cell('maVT', l.maVT, 'font-semibold', ' list="dl-vt" aria-label="Mã vật tư dòng ' + (i + 1) + '" autocomplete="off"') + '</td>' +
       '<td class="vt-name" data-l="Tên vật tư"></td><td class="vt-dvt text-ink-2"></td>' +
       '<td data-l="Diễn giải / quy cách">' + cell('dienGiai', l.dienGiai, '', ' aria-label="Diễn giải dòng ' + (i + 1) + '"') + '</td>' +
       '<td data-l="Số lượng">' + cell('soLuong', l.soLuong, 'text-right tabular-nums', ' inputmode="decimal" aria-label="Số lượng dòng ' + (i + 1) + '"') + '</td>' +
       '<td data-l="Đơn giá">' + cell('donGia', l.donGia, 'text-right tabular-nums' + (l.goiY ? ' suggested' : ''), ' inputmode="decimal" aria-label="Đơn giá dòng ' + (i + 1) + '"') + '</td>' +
       '<td data-l="Thành tiền">' + cell('thanhTien', l.thanhTien || '', 'text-right tabular-nums font-semibold', ' inputmode="decimal" aria-label="Thành tiền dòng ' + (i + 1) + '"') + '</td>' +
-      '<td data-l="Hạng mục riêng">' + cell('hm', l.hm, '', ' list="dl-hm" placeholder="theo đầu phiếu" aria-label="Hạng mục riêng dòng ' + (i + 1) + '"') + '</td>' +
-      '<td data-l="Loại chi phí"><select class="cell" data-col="loaiCP" data-row="' + i + '" aria-label="Loại chi phí dòng ' + (i + 1) + '"></select></td>' +
+      '<td class="vt-hm text-[12.5px] leading-snug text-ink-2" data-l="Nhóm chi phí / hạng mục"></td>' +
       '<td class="actions"><button type="button" class="icon-btn" data-act="dup-row" tabindex="-1" title="Nhân bản dòng (Ctrl D)" aria-label="Nhân bản dòng ' + (i + 1) + '">' + icon('copy') + '</button>' +
       '<button type="button" class="icon-btn danger" data-act="del-row" tabindex="-1" title="Xóa dòng" aria-label="Xóa dòng ' + (i + 1) + '">' + icon('x') + '</button></td></tr>' +
-      '<tr class="row-msg" data-msg="' + i + '" hidden><td></td><td colspan="10"></td></tr>';
+      '<tr class="row-msg" data-msg="' + i + '" hidden><td></td><td colspan="11"></td></tr>';
   }
 
   function drawRows() {
@@ -309,7 +305,7 @@ export function renderCostEntry(root) {
   }
 
   function lineHM(l) {
-    const it = KT.findCostItem(S.db, l.hm || h.hm);
+    const it = hmCuaVatTu(l.maVT) || (l.hmCu ? KT.findCostItem(S.db, l.hmCu) : null);
     return it ? it.ma : '';
   }
 
@@ -336,13 +332,23 @@ export function renderCostEntry(root) {
     const ttInp = tr.querySelector('[data-col=thanhTien]');
     ttInp.classList.toggle('bad', has(l.thanhTien) && (isNaN(tt) || tt <= 0));
     ttInp.title = l.ttTuDong ? 'Số lượng × Đơn giá' : has(l.thanhTien) && !has(l.soLuong) && !has(l.donGia) ? 'Nhập theo khoản (không có số lượng, đơn giá)' : '';
+    // công trình riêng của dòng
+    const ctInp = tr.querySelector('[data-col=ct]');
+    const ctRieng = has(l.ct) ? projectByCode(resolveCode(S.db.projects, l.ct)) : null;
+    ctInp.classList.toggle('bad', has(l.ct) && !ctRieng);
+    ctInp.title = ctRieng ? ctRieng.ten : has(l.ct) ? 'Chưa có trong danh mục công trình' : 'Chọn công trình của dòng';
+    const nhaInp = tr.querySelector('[data-col=nha]');
+    const nhaX = has(l.nha) ? houseByCode(resolveCode(S.db.houses, l.nha)) : null;
+    nhaInp.classList.toggle('bad', has(l.nha) && (!nhaX || (ctRieng && nhaX.maCT && KT.keyOf(nhaX.maCT) !== KT.keyOf(ctRieng.ma))));
+    nhaInp.title = nhaX ? nhaX.ten + (nhaX.maCT ? ' · ' + nhaX.maCT : '') : has(l.nha) ? 'Chưa có trong danh mục nhà / khu' : '';
     // hạng mục riêng
-    const hmInp = tr.querySelector('[data-col=hm]');
-    hmInp.classList.toggle('bad', !!l.hm.trim() && !KT.findCostItem(S.db, l.hm));
-    // loại CP: tùy chọn đầu tiên cho biết loại tự xác định
-    const auto = KT.defaultLoaiCP(S.db, m ? m.ma : '', lineHM(l));
-    const sel = tr.querySelector('[data-col=loaiCP]');
-    sel.innerHTML = '<option value="">Tự động: ' + esc(auto) + '</option>' + KT.LOAI_CP.map((x) => '<option' + (l.loaiCP === x ? ' selected' : '') + '>' + esc(x) + '</option>').join('');
+    // nhóm chi phí › hạng mục: chỉ hiển thị, lấy theo vật tư (đổi ở Danh mục > Vật tư)
+    const hmIt = hmCuaVatTu(l.maVT) || (l.hmCu ? KT.findCostItem(S.db, l.hmCu) : null);
+    const hmTd = tr.querySelector('.vt-hm');
+    const hmHtml = hmIt ? '<span class="text-ink-3">' + esc(groupName(hmIt.maNhom) || '(chưa có nhóm)') + '</span> › <b class="font-medium text-ink">' + esc(hmIt.ten) + '</b>'
+      : m && !m.maHM ? '<span class="text-alert">Vật tư chưa gắn hạng mục</span>' : '';
+    if (hmTd.dataset.src !== hmHtml) { hmTd.innerHTML = hmHtml; hmTd.dataset.src = hmHtml; }
+    hmTd.title = hmIt ? 'Theo vật tư' + (m ? ' ' + m.ma : '') + ': nhóm ' + (groupName(hmIt.maNhom) || '(chưa có nhóm)') + ' › hạng mục ' + hmIt.ten + '. Đổi ở Danh mục > Vật tư' : '';
     // gợi ý đơn giá
     const dgInp = tr.querySelector('[data-col=donGia]');
     dgInp.classList.toggle('suggested', !!l.goiY);
@@ -452,7 +458,7 @@ export function renderCostEntry(root) {
     updateRow(i);
     updateTotals();
     if (wasLast && !isBlank(l)) {
-      st.lines.push(blankLine());
+      st.lines.push(dongMoiTheo(l));
       body.insertAdjacentHTML('beforeend', rowHtml(st.lines[st.lines.length - 1], st.lines.length - 1));
       updateRow(st.lines.length - 1);
     }
@@ -484,17 +490,31 @@ export function renderCostEntry(root) {
     } else if (col === 'donGia' || col === 'thanhTien') {
       const n = KT.parseAmount(t.value);
       if (!isNaN(n) && t.value.trim()) { t.value = money(n); l[col] = t.value; }
-    } else if (col === 'hm') {
-      const it = KT.findCostItem(S.db, t.value);
-      if (it) { t.value = it.ten; l.hm = it.ten; }
-    } else if (col === 'loaiCP') {
-      l.loaiCP = t.value;
+    } else if (col === 'ct') {
+      // gõ tên công trình thì đổi sang mã; đổi công trình thì nhà / khu theo công trình mới (nhà dùng chung nếu có)
+      const p = projectByCode(resolveCode(S.db.projects, t.value));
+      const moi = p ? p.ma : t.value.trim();
+      const nhaCu = has(l.nha) ? houseByCode(l.nha) : null;
+      if (p && (!nhaCu || (nhaCu.maCT && KT.keyOf(nhaCu.maCT) !== KT.keyOf(moi)))) { // (ô Công trình đã ghi l.ct lúc gõ nên không so với giá trị cũ)
+        l.nha = chungCua(moi);
+        const ni = tr0(i, 'nha'); if (ni) ni.value = l.nha;
+      }
+      t.value = moi;
+      l.ct = moi;
+    } else if (col === 'nha') {
+      const x = houseByCode(resolveCode(S.db.houses, t.value));
+      if (x) t.value = x.ma;
+      l.nha = t.value.trim();
     }
     updateRow(i);
     updateTotals();
     saveDraft(st);
   });
 
+  // phiếu nhiều công trình: đầu phiếu để trống công trình hoặc đã có dòng ghi công trình riêng → Enter xuống dòng sau dừng ở ô Công trình
+  const tr0 = (row, col) => body.querySelector('[data-row="' + row + '"][data-col="' + col + '"]');
+  // dòng sau đã có công trình (chép từ dòng trên) thì Enter xuống thẳng ô Mã vật tư, chưa có thì dừng ở ô Công trình
+  const oDauDong = (row) => (st.lines[row] && has(st.lines[row].ct) ? 'maVT' : 'ct');
   function focusCell(row, col) {
     const el = body.querySelector('[data-row="' + row + '"][data-col="' + col + '"]');
     if (el) { el.focus(); if (el.select) el.select(); }
@@ -515,8 +535,8 @@ export function renderCostEntry(root) {
       const tuTinh = col === 'donGia' && has(st.lines[row].soLuong) && has(st.lines[row].donGia);
       if (k >= 0 && k < ENTER_COLS.length - 1 && !tuTinh) focusCell(row, ENTER_COLS[k + 1]);
       else {
-        if (row === st.lines.length - 1) { st.lines.push(blankLine()); drawRows(); }
-        focusCell(row + 1, 'maVT');
+        if (row === st.lines.length - 1) { st.lines.push(dongMoiTheo(st.lines[row])); drawRows(); }
+        focusCell(row + 1, oDauDong(row + 1));
       }
     } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && (!t.list || e.ctrlKey) && t.tagName === 'INPUT') {
       e.preventDefault();
@@ -536,7 +556,7 @@ export function renderCostEntry(root) {
   function dupRow(i) {
     const l = st.lines[i];
     if (!l || isBlank(l)) return;
-    st.lines.splice(i + 1, 0, Object.assign({}, l, { giuGia: '' }));
+    st.lines.splice(i + 1, 0, Object.assign({}, l, { giuGia: '', xacNhan: null }));
     drawRows();
     saveDraft(st);
     focusCell(i + 1, 'soLuong');
@@ -570,19 +590,10 @@ export function renderCostEntry(root) {
     if (lockedSlip) return fail(KT.lockMessage(KT.monthOf(h.ngay), 'sửa'), null, 'ngay');
     if (!KT.isISODate(h.ngay)) return fail('Nhập ngày của phiếu, ví dụ 29/9', null, 'ngay');
     if (KT.isLockedDate(S.all, h.ngay)) return fail(KT.lockMessage(KT.monthOf(h.ngay), 'ghi'), null, 'ngay');
-    const ct = projectByCode(resolveCode(S.db.projects, h.maCT));
-    if (!ct) return fail(h.maCT ? 'Công trình "' + h.maCT + '" chưa có trong danh mục' : 'Chọn công trình', null, 'maCT');
     const ncc = supplierByCode(resolveCode(S.db.suppliers, h.maNCC));
     if (!ncc) return fail(h.maNCC ? 'Nhà cung cấp "' + h.maNCC + '" chưa có trong danh mục' : 'Chọn nhà cung cấp', null, 'maNCC');
-    let nha = null;
-    if (h.maNha) {
-      nha = houseByCode(h.maNha);
-      if (!nha) return fail('Nhà "' + h.maNha + '" chưa có trong danh mục', null, 'maNha');
-      if (nha.maCT && KT.keyOf(nha.maCT) !== KT.keyOf(ct.ma)) return fail('Nhà ' + nha.ma + ' thuộc công trình ' + nha.maCT, null, 'maNha');
-    }
-    const headHM = h.hm ? resolveItem(h.hm) : '';
-    if (h.hm && !headHM) return fail('Hạng mục "' + h.hm + '" chưa có trong danh mục', null, 'hm');
     const lines = [];
+    const kiem = [];
     for (let i = 0; i < st.lines.length; i++) {
       const l = st.lines[i];
       if (isBlank(l)) continue;
@@ -592,17 +603,46 @@ export function renderCostEntry(root) {
       if (!m && !l.dienGiai.trim()) return fail(where + 'cần Mã VT hoặc Diễn giải (khoản nhân công, phí...)', i, 'maVT');
       const so = lineAmounts(l);
       if (so.loi) return fail(where + so.loi, i, so.cot);
-      const hm = l.hm.trim() ? resolveItem(l.hm) : headHM;
-      if (l.hm.trim() && !hm) return fail(where + 'hạng mục "' + l.hm + '" chưa có trong danh mục', i, 'hm');
-      if (!hm) return fail(where + 'chưa có Hạng mục. Chọn hạng mục ở đầu phiếu hoặc ghi riêng cho dòng này', h.hm ? i : null, h.hm ? 'hm' : 'hm');
-      lines.push(Object.assign({ _row: i + 1, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), maHM: hm, loaiCP: l.loaiCP }, so.nhap));
+      // công trình (bắt buộc) và nhà / khu của dòng
+      const lct = has(l.ct) ? projectByCode(resolveCode(S.db.projects, l.ct)) : null;
+      if (!has(l.ct)) return fail(where + 'chọn Công trình cho dòng này', i, 'ct');
+      if (!lct) return fail(where + 'công trình "' + l.ct + '" chưa có trong danh mục', i, 'ct');
+      const lnha = has(l.nha) ? houseByCode(resolveCode(S.db.houses, l.nha)) : null;
+      if (has(l.nha) && !lnha) return fail(where + 'nhà / khu "' + l.nha + '" chưa có trong danh mục', i, 'nha');
+      if (lnha && lnha.maCT && KT.keyOf(lnha.maCT) !== KT.keyOf(lct.ma)) return fail(where + 'nhà ' + lnha.ma + ' thuộc công trình ' + lnha.maCT + ', không thuộc ' + lct.ma, i, 'nha');
+      // hạng mục (và nhóm chi phí) theo vật tư; dòng cũ không có vật tư giữ hạng mục đã lưu
+      const hmVT = hmCuaVatTu(l.maVT);
+      const hmCu = !hmVT && has(l.hmCu) ? KT.findCostItem(S.db, l.hmCu) : null;
+      const hm = hmVT ? hmVT.ma : hmCu ? hmCu.ma : '';
+      if (!hm) {
+        if (m) return fail(where + 'vật tư "' + m.ma + '" chưa gắn hạng mục. Vào Danh mục > Vật tư để gắn hạng mục (kéo theo nhóm chi phí)', i, 'maVT');
+        return fail(where + 'cần Mã vật tư (đã gắn hạng mục và nhóm chi phí). Nhân công, phí… cũng tạo thành vật tư ở Danh mục > Vật tư', i, 'maVT');
+      }
+      lines.push(Object.assign({ _row: i + 1, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), maHM: hm, maCT: lct.ma, maNha: lnha ? lnha.ma : '' }, so.nhap, l.xacNhan ? { xacNhan: l.xacNhan } : {}));
+      kiem.push({ ngay: h.ngay, maNCC: ncc.ma, maCT: lct.ma, maVT: m ? m.ma : '', dienGiai: l.dienGiai.trim(), soLuong: so.soLuong, donGia: so.donGia, thanhTien: so.thanhTien, _cu: !m && !!hmCu, xacNhan: l.xacNhan });
     }
     if (!lines.length) return fail('Phiếu chưa có dòng hàng nào', 0, 'maVT');
-    const payload = { header: { ngay: h.ngay, maCT: ct.ma, maNha: nha ? nha.ma : '', maNCC: ncc.ma, soPhieu: h.soPhieu, maHM: headHM, trangThai: asDraft ? 'nhap' : '' }, lines };
+    // Kiểm tra chung với server (shared.js): chặn cứng → báo ngay ở ô; cảnh báo mềm → pop-up (Sửa lại / Vẫn lưu)
+    const kq = KT.kiemTraChiPhi(S.all, kiem, { boQua: editing ? slipLines(st.phieuId).map((c) => c.id) : [], choPhepKhongVT: (x) => x._cu });
+    const COT_O = { maCT: 'ct', maVT: 'maVT', soLuong: 'soLuong', donGia: 'donGia', thanhTien: 'thanhTien' };
+    if (kq.loi.length) {
+      const e0 = kq.loi[0];
+      const where = 'Dòng ' + lines[e0.dong]._row + ': ';
+      return COT_O[e0.cot] ? fail(where + e0.msg, lines[e0.dong]._row - 1, COT_O[e0.cot]) : fail(e0.msg, null, e0.cot === 'ngay' ? 'ngay' : 'maNCC');
+    }
+    if (h.soTuDong) { h.soPhieu = soMH(h.ngay); get('soPhieu').value = h.soPhieu; } // số mới nhất (phòng số đã bị phiếu khác dùng)
+    const payload = { header: { ngay: h.ngay, maCT: '', maNha: '', maNCC: ncc.ma, soPhieu: h.soPhieu, trangThai: asDraft ? 'nhap' : '' }, lines };
     saving = true;
     const done = busy(root.querySelector(asDraft ? '[data-act=save-draft]' : '[data-act=save]'), editing || asDraft ? 'Đang lưu…' : 'Đang ghi…');
     try {
-      const r = editing ? await api('PUT', '/api/cost-slips/' + st.phieuId, payload) : await api('POST', '/api/cost-slips', payload);
+      const r = await luuCoCanhBao({
+        body: payload, dongs: lines, canhBaoTruoc: kq.canhBao, tieuDe: 'Phiếu nhập có điểm cần kiểm tra lại',
+        nhanDong: (d) => { const x = lines[d]; const mt = x && x.maVT ? materialByCode(x.maVT) : null; return 'Dòng ' + (x ? x._row : d + 1) + (mt ? ' · ' + mt.ten : x && x.dienGiai ? ' · ' + x.dienGiai : ''); },
+        onSuaLai: (w) => { if (w && lines[w.dong]) mark(lines[w.dong]._row - 1, COT_O[w.cot] || 'maVT'); },
+        goi: (b) => (editing ? api('PUT', '/api/cost-slips/' + st.phieuId, b) : api('POST', '/api/cost-slips', b))
+      });
+      if (!r) return; // Sửa lại: con trỏ đã ở ô có vấn đề
+      const nXN = (r.canhBao || []).filter((w) => w.daXacNhan).length;
       // chứng từ đã chọn khi lập phiếu mới: tải lên gắn vào phiếu vừa lưu
       const cho = editing ? [] : pendingFiles(PENDING);
       if (cho.length && r.phieuId) {
@@ -611,14 +651,13 @@ export function renderCostEntry(root) {
         if (n) toast('Đã đính kèm ' + n + ' / ' + cho.length + ' file vào phiếu');
       }
       toast(asDraft ? 'Đã lưu nháp ' + r.count + ' dòng, tổng ' + money(r.total) + ' đ (chưa ghi sổ, chưa tính vào chi phí)'
-        : (editing && !st.nhap ? 'Đã lưu phiếu: ' : 'Đã ghi ') + r.count + ' dòng, tổng ' + money(r.total) + ' đ vào sổ chi phí');
-      LS.set('cp.lastHeader', { ngay: h.ngay, maCT: ct.ma, maNha: nha ? nha.ma : '', maNCC: ncc.ma, hm: h.hm });
+        : (editing && !st.nhap ? 'Đã lưu phiếu: ' : 'Đã ghi ') + r.count + ' dòng, tổng ' + money(r.total) + ' đ vào sổ chi phí' + (nXN ? ' (đã ghi xác nhận ' + nXN + ' cảnh báo)' : ''));
       draft = null;
       LS.set('cp.draft', null);
       if (editing || st.mode === 'dup') location.hash = '#/cp-nhap';
       else {
-        // giống macro: giữ đầu phiếu, xóa trắng phần hàng và số phiếu để nhập chuyến tiếp theo
-        pendingFocus = { col: 'maVT', row: 0 };
+        // phiếu mới tinh: không giữ lại nhà cung cấp / công trình của phiếu vừa ghi, phải chọn lại
+        pendingFocus = { col: 'ct', row: 0 };
         renderCostEntry(document.getElementById('view'));
       }
     } catch (err) {
@@ -648,10 +687,10 @@ export function renderCostEntry(root) {
   form.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && e.target.name) {
       e.preventDefault();
-      const order = ['maCT', 'maNha', 'maNCC', 'soPhieu', 'hm'];
+      const order = ['maNCC', 'soPhieu'];
       const k = order.indexOf(e.target.name);
       if (k >= 0 && k < order.length - 1) focusInput(get(order[k + 1]));
-      else if (k === order.length - 1) { e.target.dispatchEvent(new Event('change', { bubbles: true })); focusCell(0, 'maVT'); }
+      else if (k === order.length - 1) { e.target.dispatchEvent(new Event('change', { bubbles: true })); focusCell(0, oDauDong(0)); }
     }
   });
 
@@ -661,6 +700,13 @@ export function renderCostEntry(root) {
     if (link) {
       e.preventDefault();
       const hash = link.getAttribute('href');
+      if (/^#\/cp-nhap\?nhanban=/.test(hash)) { // nhân bản phiếu: hỏi trước, chưa lưu gì
+        const ls = slipLines(routeParams(hash).nhanban);
+        if (!ls.length) { toast('Không còn thấy phiếu này (có thể đã xóa)', 'info'); return; }
+        const tong = ls.reduce((t, c) => t + (Number(c.thanhTien) || 0), 0);
+        if (!(await confirmCopy('phiếu nhập chi phí', '<b>' + fdate(ls[0].ngay) + '</b> · ' + esc(ls[0].maCT || '') + (ls[0].maNCC ? ' · ' + esc(ls[0].tenNCC || ls[0].maNCC) : '') + (ls[0].soPhieu ? ' · ' + esc(ls[0].soPhieu) : '') +
+          '<br>' + ls.length + ' dòng, tổng <b>' + money(tong) + ' đ</b>'))) return;
+      }
       moLaiDaLuu(routeParams(hash), hash);
       return;
     }
@@ -678,6 +724,7 @@ export function renderCostEntry(root) {
     };
     if (act === 'save') save();
     else if (act === 'save-draft') save(true);
+    else if (act === 'so-moi') { h.soTuDong = true; h.soPhieu = soMH(h.ngay); get('soPhieu').value = h.soPhieu; hintSo(); saveDraft(st); }
     else if (act === 'history') openHistory(st.phieuId);
     else if (act === 'add-row') { st.lines.push(blankLine()); drawRows(); focusCell(st.lines.length - 1, 'maVT'); }
     else if (act === 'del-row') removeRow(Number(a.closest('tr').dataset.row));
@@ -694,18 +741,13 @@ export function renderCostEntry(root) {
     }
     else if (act === 'clear') {
       if (st.lines.some((l) => !isBlank(l)) && !(await confirmDialog({ title: 'Xóa trắng các dòng', message: 'Xóa hết các dòng hàng đang nhập (chưa lưu)?', okText: 'Xóa trắng', danger: true }))) return;
-      st.lines = [blankLine()];
+      st.lines = [dongMoiTheo(st.lines[0])];
       saveDraft(st);
       drawRows();
-      focusCell(0, 'maVT');
-    } else if (act === 'use-chung') { get('maNha').value = a.dataset.ma; get('maNha').dispatchEvent(new Event('change', { bubbles: true })); }
-    else if (act === 'add-ct') openProjectForm({ ma: h.maCT }, after(null, 'maNha', (p) => { h.maCT = p.ma; }));
-    else if (act === 'add-ncc') openSupplierForm({ ma: h.maNCC }, after(null, 'soPhieu', (x) => { h.maNCC = x.ma; }));
-    else if (act === 'add-nha') {
-      const p = projectByCode(h.maCT);
-      openHouseForm({ ma: h.maNha, maCT: p ? p.ma : '' }, after(null, 'maNCC', (x) => { h.maNha = x.ma; }));
-    } else if (act === 'add-hm') openItemForm({ ten: h.hm }, after(0, 'maVT', (x) => { h.hm = x.ten; }));
-    else if (act === 'add-vt') {
+      focusCell(0, oDauDong(0));
+    } else if (act === 'add-ncc') {
+      openSupplierForm({ ma: h.maNCC }, after(null, 'soPhieu', (x) => { h.maNCC = x.ma; }));
+    } else if (act === 'add-vt') {
       const i = Number(a.dataset.row);
       openMaterialForm({ ma: st.lines[i].maVT, maHM: lineHM(st.lines[i]) }, after(i, 'soLuong', (x) => { st.lines[i].maVT = x.ma; }));
     } else if (act === 'del-slip') {
@@ -719,6 +761,7 @@ export function renderCostEntry(root) {
   bindPending(root);
 
   refreshHeaderHints();
+  hintSo();
   refreshVtList();
   drawRows();
   saveDraft(st);
@@ -727,8 +770,8 @@ export function renderCostEntry(root) {
   setTimeout(() => {
     if (pf && pf.row != null) focusCell(pf.row, pf.col);
     else if (pf) focusInput(get(pf.col));
-    else if (st.mode === 'new' && !h.maCT) focusInput(get('ngay'));
-    else focusCell(Math.max(0, st.lines.findIndex(isBlank)), 'maVT');
+    else if (st.mode === 'new' && isBlank(st.lines[0]) && !has(h.maNCC)) focusInput(get('ngay'));
+    else { const r0 = Math.max(0, st.lines.findIndex(isBlank)); focusCell(r0, oDauDong(r0)); }
   }, 40);
 }
 
@@ -756,12 +799,12 @@ function drawRecent(root) {
   if (!tb) return;
   const q = KT.normalizeText(recentQ).trim();
   const all = KT.costSlips(S.all, allCostLedger());
-  const list = all.filter((s) => !q || KT.normalizeText([s.maCT, s.tenCT, s.maNha, s.maNCC, s.tenNCC, s.soPhieu, s.hangMuc.join(' '), KT.fmtMoney(s.total)].join(' ')).includes(q)).slice(0, 60);
+  const list = all.filter((s) => !q || KT.normalizeText([s.dsCT ? s.dsCT.join(' ') : s.maCT, s.tenCT, s.maNha, s.maNCC, s.tenNCC, s.soPhieu, s.hangMuc.join(' '), KT.fmtMoney(s.total)].join(' ')).includes(q)).slice(0, 60);
   const active = tb.dataset.active;
   tb.innerHTML = list.length ? list.map((s) =>
     '<tr data-phieu="' + esc(s.phieuId || '') + '"' + (String(s.phieuId) === active ? ' class="is-active"' : '') + '>' +
     '<td class="whitespace-nowrap">' + fdate(s.ngay) + '</td>' +
-    '<td>' + (KT.isDraft(s.lines[0]) ? '<span class="chip chip-draft mr-1" title="Phiếu nháp: chưa ghi sổ">' + icon('draft') + 'Nháp</span>' : '') + '<span class="code">' + highlight(s.maCT, recentQ) + '</span>' + (s.maNha && s.maNha !== s.maCT ? ' <span class="text-ink-3">/ ' + highlight(s.maNha, recentQ) + '</span>' : '') + '</td>' +
+    '<td>' + (KT.isDraft(s.lines[0]) ? '<span class="chip chip-draft mr-1" title="Phiếu nháp: chưa ghi sổ">' + icon('draft') + 'Nháp</span>' : '') + '<span class="code">' + highlight(s.maCT, recentQ) + '</span>' + (s.dsCT && s.dsCT.length > 1 ? ' <span class="chip chip-owe" title="' + esc(s.dsCT.join(', ')) + '">+' + (s.dsCT.length - 1) + ' công trình</span>' : '') + (s.maNha && s.maNha !== s.maCT ? ' <span class="text-ink-3">/ ' + highlight(s.maNha, recentQ) + '</span>' : '') + '</td>' +
     '<td>' + highlight(s.tenNCC || s.maNCC, recentQ) + '</td><td>' + highlight(s.soPhieu, recentQ) + '</td>' +
     '<td class="max-w-[260px] truncate text-ink-2" title="' + esc(s.hangMuc.join(', ')) + '">' + highlight(s.hangMuc.join(', '), recentQ) + '</td>' +
     '<td class="num">' + s.lines.length + '</td><td class="num money font-semibold">' + money(s.total) + '</td>' +

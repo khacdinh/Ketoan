@@ -1,6 +1,6 @@
 # KẾ TOÁN CÔNG TRÌNH — Hướng dẫn sử dụng
 
-(Tên cũ: Sổ Thu Chi. Logo công ty Điền Thủy hiện ở đầu menu bên trái và màn hình đăng nhập. Giao diện mới theo bản thiết kế “Industry”: chữ Barlow, màu xanh thép, khung nét mảnh có dấu + ở góc.)
+(Tên cũ: Sổ Thu Chi. Logo công ty Điền Thủy hiện ở đầu menu bên trái và màn hình đăng nhập. Giao diện bố cục mới (menu trái, thanh công trình, thanh kỳ), màu nền và chữ Archivo như bản cũ; khung nét mảnh có dấu + ở góc.)
 
 Phần mềm kế toán gồm hai phần chạy chung một chỗ, **không cần Internet**, dữ liệu lưu trong thư mục `data`:
 
@@ -30,15 +30,51 @@ Muốn có biểu tượng trên Desktop: bấm đúp **`TaoBieuTuongDesktop.bat
 > rồi mới dùng. Cửa sổ đen báo *“Đã chuyển dữ liệu sang SQLite”*; chi tiết đối chiếu ở `data\migrate-bao-cao.txt`.
 > File cũ được giữ lại (đổi tên thành `ketoan.json.da-chuyen-sqlite.bak`) và có thêm một bản trong `data\backups`. Xem mục 17.
 
+### 1a. Bản bàn giao (không cần cài Node.js) và kích hoạt
+
+Bản giao cho khách là thư mục **KeToanCongTrinh** (thường gửi dạng file .zip). Máy khách **không cần cài Node.js** và không cần Internet.
+
+1. Giải nén thư mục ra chỗ **ghi được**, ví dụ `D:\KeToanCongTrinh` hoặc trong Documents. **Không** để trong `C:\Program Files` (phần mềm không ghi được dữ liệu ở đó).
+2. Bấm đúp **`TaoBieuTuongDesktop.bat`** một lần để tạo biểu tượng **Kế Toán Công Trình** trên Desktop. Sau đó mở phần mềm bằng biểu tượng này (hoặc bấm đúp `KhoiDong.bat`).
+3. Lần đầu mở, phần mềm hiện màn hình **Kích hoạt phần mềm**:
+   - Nếu nhà cung cấp cấp key riêng cho máy này: bấm **Chép** cạnh ô *Mã máy* rồi gửi mã máy cho nhà cung cấp.
+   - Dán **key kích hoạt** nhận được (chuỗi bắt đầu bằng `KTCT1-`) vào ô *Key kích hoạt*, bấm **Kích hoạt**.
+4. Thông tin bản quyền (cấp cho ai, hạn dùng, mã máy) xem ở **Cài đặt → Bản quyền**. Key có hạn dùng thì phần mềm báo trước khi còn 15 ngày; hết hạn thì màn hình kích hoạt hiện lại, dữ liệu vẫn còn nguyên, nhập key mới là dùng tiếp.
+
+Trong thư mục bàn giao:
+
+| Thư mục / file | Là gì |
+|---|---|
+| `DuLieu\` | **Dữ liệu của bạn** (`ketoan.db`, sao lưu tự động, chứng từ đính kèm, key kích hoạt). Sao lưu thư mục này. Chép cả thư mục phần mềm sang máy mới là mang theo dữ liệu (key gắn máy cũ thì phải xin key cho máy mới). |
+| `node\`, `app\` | Phần chạy của phần mềm. Không sửa. |
+| `KhoiDong.bat`, `TaoBieuTuongDesktop.bat` | Mở phần mềm / tạo biểu tượng Desktop. |
+
+> Mã máy đổi khi cài lại Windows. Khi đó hãy xin key mới (dữ liệu trong `DuLieu` không ảnh hưởng).
+
+### 1b. Đổi logo đơn vị
+
+Logo xuất hiện ở ba chỗ: đầu menu bên trái, màn hình đăng nhập / kích hoạt, và biểu tượng trên tab trình duyệt.
+
+Cách đổi: vào **Cài đặt → Logo đơn vị**, bấm **Chọn ảnh logo…**, chọn ảnh PNG, JPG hoặc WEBP (tối đa 2 MB).
+- Nên dùng ảnh vuông, nền trắng hoặc trong suốt.
+- Logo đổi ngay sau khi chọn ảnh.
+- Muốn quay lại logo ban đầu: bấm **Dùng logo mặc định**.
+- Nếu đăng nhập đang bật, chỉ tài khoản Chủ đổi được logo.
+
+Ảnh logo được lưu ở `logo\` trong thư mục dữ liệu (`data` hoặc `DuLieu`). Bản sao lưu `.db` / `.zip` **không** có ảnh logo. Khi chuyển sang máy mới, chép cả thư mục dữ liệu, hoặc chọn lại logo.
+
+Biểu tượng của lối tắt trên Desktop không đổi theo logo này.
+
 ---
 
 ## 2. Khung màn hình và các màn hình (tương ứng với các sheet Excel)
 
 **Khung chung** (giống nhau ở mọi màn hình):
 
-- **Menu bên trái** chia theo trình tự công việc: *Tổng quan* · **Nhập liệu** (Phiếu nhập chi phí, Ghi thu / chi, Số dư đầu kỳ NCC, Nhập từ Excel) ·
-  **Sổ sách** (Sổ quỹ thu chi, Phiếu thu / chi, Sổ chi phí, Sổ chi tiết NCC) · **Báo cáo** (Chi phí theo nhóm, Tổng hợp chi phí, Công nợ NCC theo kỳ, Giá vật tư) ·
-  **Danh mục** (Công trình nhà/lô, NCC đối tượng, Vật tư, Hạng mục nhóm CP, Gộp mã) · **Hệ thống** (Kiểm soát, Cài đặt sao lưu, Người dùng). Mỗi mục có biểu tượng riêng; mục Kiểm soát có nhãn số việc cần xử lý (ẩn khi bằng 0).
+- **Menu bên trái** chia theo trình tự công việc: *Tổng quan* · **Nhập liệu** (Phiếu nhập chi phí, Ghi thu / chi, Nhập từ Excel) ·
+  **Sổ sách** (Sổ quỹ thu chi, Phiếu thu / chi, Sổ chi phí) · **Công nợ** (Công nợ NCC theo kỳ, Công nợ theo công trình, Sổ chi tiết NCC, Số dư đầu kỳ NCC) ·
+  **Báo cáo** (Phân tích, Chi phí theo nhóm, Tổng hợp chi phí, Giá vật tư) ·
+  **Danh mục** (Công trình nhà/lô, NCC đối tượng, Vật tư hạng mục, Gộp mã) · **Hệ thống** (Kiểm soát, Cài đặt sao lưu, Người dùng). Mỗi mục có biểu tượng riêng; mục Kiểm soát có nhãn số việc cần xử lý (ẩn khi bằng 0).
   Cuối menu là **tồn quỹ hiện tại**, giờ lưu gần nhất và nút thu gọn. **Ctrl B** thu gọn menu (rộng 248px → 56px) chỉ còn logo và biểu tượng, rê chuột vào biểu tượng để xem tên mục; trạng thái này được nhớ theo từng người dùng.
 - **Thanh trên cùng**: ô **Công trình** (chọn một công trình thì mọi sổ chi phí, báo cáo, công nợ chỉ hiện công trình đó; chọn “Tất cả công trình” để bỏ lọc), ô **Tìm** toàn cục
   (**Ctrl K**: gõ số phiếu, tên NCC, vật tư, nội dung hoặc số tiền như `45tr`), nút **Nhập phiếu chi phí** (**F2**), nút **Ghi thu / chi** (**F3**), và (khi bật đăng nhập) tên người dùng + nút khóa màn hình (**Ctrl L**).
@@ -46,6 +82,8 @@ Muốn có biểu tượng trên Desktop: bấm đúp **`TaoBieuTuongDesktop.bat
 - **Chọn kỳ** giống nhau ở mọi sổ và báo cáo: **Tháng | Quý | Năm | Khoảng ngày | Toàn bộ**, mũi tên ‹ › để sang kỳ trước / sau, nhãn ghi rõ “Tháng 09/2026 · 01/09 – 30/09/2026”.
 - **Mật độ bảng Gọn / Thoáng** (lưu theo từng máy), dòng tổng luôn hiện ở đáy bảng, nút thao tác ở từng dòng luôn hiện rõ theo thứ tự **Xem → Sửa → Nhân bản → In → Xóa** (xóa luôn ở cuối, màu đỏ, vào Thùng rác).
 - **Phím trên dòng đang chọn** (bấm Tab tới dòng): **Enter** mở / sửa · **Ctrl D** nhân bản · **Delete** xóa · **Ctrl P** in phiếu.
+- **Không tự nhớ nhà cung cấp, công trình**: mỗi phiếu mới (Phiếu nhập chi phí, Ghi thu / chi) luôn bắt đầu với Nhà cung cấp và Công trình **để trống**, kể cả khi bạn vừa ghi phiếu trước hoặc đang chọn một công trình ở thanh trên cùng. Dòng mới thêm cũng không chép công trình từ dòng trên. Bạn phải tự chọn lại từng lần, để không ghi nhầm vì quên đổi. Phiếu đang gõ dở **không được giữ lại** khi bạn chuyển sang màn khác rồi quay lại: phiếu sẽ trống hoàn toàn (hãy ghi hoặc **Lưu nháp** trước khi rời đi). Riêng nhà / khu dùng chung của công trình vẫn tự điền sau khi bạn chọn công trình.
+- **Nhân bản luôn hỏi trước và chưa lưu gì**: bấm Nhân bản (dòng sổ quỹ, dòng chi phí, phiếu nhập chi phí) hoặc **Ctrl D** thì hiện hộp thoại tóm tắt dữ liệu sắp chép. Bấm **Hủy** thì không có gì xảy ra; bấm **Nhân bản và mở trang nhập** thì mở trang nhập đã điền sẵn dữ liệu để bạn kiểm tra, sửa, rồi tự bấm **Ghi sổ**. Nhờ vậy lỡ bấm nhầm cũng không sinh ra dòng thừa.
 - Tháng đã **khóa sổ**: nút sửa / xóa của dòng thuộc tháng đó thành ổ khóa; bấm vào thì hiện hộp “Kỳ … đã khóa” giải thích và chỉ đường mở khóa (cần tài khoản Chủ và lý do).
 - **Quy ước công nợ**: **Dư Có = mình còn phải trả NCC**; **Dư Nợ = mình đã ứng trước / trả dư**. Công nợ không bao giờ hiện số âm; số dư lũy kế ghi kèm chữ Có / Nợ (Nợ màu vàng nâu).
   Nhãn **Còn nợ** là trạng thái bình thường (màu xanh thép, không đỏ); **Ứng dư** màu vàng nâu; **Đã tất toán** màu xanh lá; phiếu / dòng **Nháp** có viền đứt.
@@ -70,14 +108,15 @@ Nhóm **Chi phí công trình**:
 | Màn hình | Sheet Excel tương ứng | Làm được gì |
 |---|---|---|
 | **Tổng hợp chi phí** | `TONGHOP` | Tổng chi phí; theo loại Vật tư / Nhân công / Dịch vụ-Phí; đã trả, còn nợ NCC; bảng Nhóm → Hạng mục bung / thu gọn; chi phí theo tháng và lũy kế. |
-| **Phiếu nhập chi phí** (**F2**) | `PHIEU_NHAP` + macro `GhiPhieuNhap` | Đầu phiếu nhập một lần (Ngày, Công trình, Nhà/lô, NCC, Số phiếu, Hạng mục mặc định), rồi nhập nhiều dòng Mã VT × Số lượng × Đơn giá (hoặc chỉ Thành tiền cho khoản khoán). Dòng có **lỗi** (đỏ, chặn ghi sổ) hoặc **cảnh báo** đơn giá lệch (vàng, có nút “Dùng giá cũ” / “Giữ”). **Ctrl Enter** ghi sổ, **Ctrl S** lưu nháp, **Ctrl D** nhân bản dòng. Danh sách phiếu đã nhập có Sửa / Nhân bản / **In** / Xóa. |
+| **Phiếu nhập chi phí** (**F2**) | `PHIEU_NHAP` + macro `GhiPhieuNhap` | Đầu phiếu nhập một lần (Ngày, Công trình mặc định, Nhà/lô, NCC, Số phiếu — không còn chọn hạng mục), rồi nhập nhiều dòng Mã VT × Số lượng × Đơn giá (hoặc chỉ Thành tiền cho khoản khoán). Dòng có **lỗi** (đỏ, chặn ghi sổ) hoặc **cảnh báo** đơn giá lệch (vàng, có nút “Dùng giá cũ” / “Giữ”). **Ctrl Enter** ghi sổ, **Ctrl S** lưu nháp, **Ctrl D** nhân bản dòng. Danh sách phiếu đã nhập có Sửa / Nhân bản / **In** / Xóa. |
 | **Sổ chi phí** | `NHATKYCHUNG` | Toàn bộ dòng chi phí; lọc theo kỳ, nhà/lô, nhóm, hạng mục, loại CP, NCC, vật tư (ô đang lọc đổi màu, có nhãn “Đang lọc” và nút Xóa lọc); tìm kiếm; sửa trực tiếp trong bảng; dòng tổng cuối bảng, số lượng nhiều đơn vị gom vào nút **“6 ĐVT”**. |
 | **Chi phí theo nhóm** | `CHI_TIET_THEO_NHOM` | Nhóm → Hạng mục → từng dòng, 3 mức hiển thị, **Bung hết / Thu gọn**, nút **Xem trong sổ** ở từng nhóm, hạng mục. |
 | **Công nợ NCC theo kỳ** | `CONGNO_NCC` + `Tong_Hop_NCC` | Gộp “Tổng hợp NCC” và “Công nợ NCC”: theo từng NCC **Số dư đầu kỳ (Dư Nợ | Dư Có) · Phát sinh · Thanh toán · Số dư cuối kỳ (Dư Nợ | Dư Có) · Tình trạng · Giao dịch gần nhất**; bấm nhãn Tất cả / Còn nợ / Ứng dư / Đã tất toán để lọc; bấm một dòng để mở hàng thao tác (Sổ chi tiết, Biên bản đối chiếu, Sổ chi phí / Sổ thu chi của NCC, Số dư đầu kỳ, Trả từ nguồn khác, Ghi phiếu chi). Xem theo công trình bằng nút **Theo công trình**. Đường dẫn cũ “Tổng hợp NCC” cũng mở màn này. |
-| **Sổ chi tiết NCC** | (mới) | Một NCC: số dư đầu kỳ, **từng chứng từ** (mỗi phiếu nhập một dòng, bấm để bung các dòng hàng; khoản chi sổ quỹ và khoản trả ngoài quỹ nền xanh nhạt), số dư lũy kế kèm Có / Nợ, dòng cộng cuối bảng. **Alt ↑ ↓** chuyển NCC khác. Nút **Ghi thanh toán**, **Biên bản đối chiếu**, In sổ. |
+| **Công nợ theo công trình** | (mới) | Công trình nào còn nợ nhà cung cấp nào, bao nhiêu: mỗi công trình một nhóm (bung / thu gọn) gồm từng NCC với Đầu kỳ · Phát sinh · Thanh toán · Dư Nợ / Dư Có · Tình trạng, nút **Trả tiền** và **Sổ chi tiết** ở từng dòng; hoặc **Bảng chéo NCC × công trình**. Xem mục 12. |
+| **Sổ chi tiết NCC** | (mới) | Một NCC: số dư đầu kỳ, **từng chứng từ** (mỗi phiếu nhập một dòng, bấm để bung các dòng hàng; khoản chi sổ quỹ và khoản trả ngoài quỹ nền xanh nhạt), số dư lũy kế kèm Có / Nợ, dòng cộng cuối bảng. Bảng **Số dư cuối kỳ theo công trình**: NCC còn nợ / đã ứng bao nhiêu ở từng công trình (cộng lại bằng số dư cuối kỳ), nút **Trả tiền** từng công trình, bấm một công trình để xem sổ của riêng công trình đó. **Ẩn công trình đã tất toán** (mặc định bật). **Alt ↑ ↓** chuyển NCC khác. Nút **Ghi thanh toán**, **Biên bản đối chiếu**, In sổ. |
 | **Biên bản đối chiếu công nợ** | (mới) | A4 dọc, đen trắng: đầu đơn vị, quốc hiệu, Bên A / Bên B, bảng 4 mục (đầu kỳ + phát sinh − thanh toán = cuối kỳ), bằng chữ, bảng kê chứng từ có lũy kế, điều khoản 07 ngày, chỗ ký. Xem trước rồi bấm **In biên bản**. |
 | **Giá vật tư** | (mới) | Lịch sử đơn giá từng vật tư theo NCC, giá thấp / cao / gần nhất, biểu đồ giá; mỗi dòng có nút mở phiếu nhập, xem trong sổ chi phí, sửa đơn giá. |
-| **Vật tư / Hạng mục, nhóm CP** | `DM_NHOM`, `DM_HANGMUC`, `DM_VATTU`, `DM_NHA` | Danh mục chi phí (cùng một màn, hai mục menu mở sẵn tab Vật tư hoặc tab Hạng mục). |
+| **Vật tư, hạng mục** | `DM_NHOM`, `DM_HANGMUC`, `DM_VATTU`, `DM_NHA` | Danh mục chi phí: tab **Vật tư** (cây nhóm chi phí → hạng mục bên trái, bảng vật tư bên phải) và tab **Nhà / khu**. |
 
 Mục **Kiểm soát** (con số màu vàng = số việc cần xử lý): **Cần xử lý**, **Kiểm quỹ**, **Khóa sổ**,
 **Nhật ký thay đổi**, **Thùng rác** — xem mục 16.
@@ -91,15 +130,26 @@ Mục **Kiểm soát** (con số màu vàng = số việc cần xử lý): **C�
 
 ## 3. Ghi sổ nhanh
 
-- Bấm **Ghi thu / chi** (hoặc phím **F3**).
+- Bấm **Ghi thu / chi** (hoặc phím **F3**): mở **trang Ghi thu / chi** (không còn là hộp thoại). **Hủy** hoặc **Esc** quay lại màn hình trước; ghi sổ xong cũng tự quay lại.
+  Ô **Ngày** luôn mặc định là **hôm nay**, kể cả sau khi vừa ghi một phiếu ngày khác hoặc rời trang rồi mở lại.
+  Bắt buộc chọn **Nhà cung cấp, đối tượng** (đầu phiếu) và **Công trình** cho **từng dòng**; thiếu thì phần mềm báo ngay tại ô và chưa ghi.
+  Người nộp quỹ, thợ, chủ nhà… cũng thêm vào danh mục NCC, đối tượng. Khoản chung hay văn phòng thì chọn công trình chung (ví dụ VP).
+  **Cảnh báo NCC – công trình**: khi khoản chi cho một NCC (đã có chi phí ở công trình khác) ghi vào công trình mà NCC đó **chưa có chi phí**, phần mềm làm hai việc. Không chặn, vì có thể là tạm ứng trước khi có hóa đơn.
+  - Ngay ở dòng hiện chữ vàng “NCC này chưa có chi phí ở công trình này”.
+  - Khi bấm Ghi sổ thì hỏi lại: **Xem lại** để sửa công trình, **Vẫn ghi** nếu đúng như vậy.
 - Chọn **Chi tiền / Thu tiền / Thu & chi cùng lúc** (loại thứ ba dùng cho các khoản "đã thanh toán trước, thực tế không có thu" như trong file cũ).
 - **Ngày** luôn nhập dạng ngày/tháng/năm: gõ `29/9` là đủ (tự hiểu năm nay), hoặc `29/09/2026`, `290926`. Phím ↑ ↓ để tăng/giảm 1 ngày.
-- **Số phiếu**: bấm **Số mới** để lấy số kế tiếp trong tháng (VD `PC045/09`). Nhiều dòng dùng chung một số phiếu sẽ được gộp khi in.
+- **Số phiếu tự đánh**: phiếu mới tự có số kế tiếp theo trang **Đánh số chứng từ** (mặc định `PC045/09` cho phiếu chi, `PT022/09` cho phiếu thu, `UNC013/09` cho ủy nhiệm chi). Ô chọn cạnh số phiếu đổi giữa **Phiếu chi** (tiền mặt) và **Ủy nhiệm chi** (chuyển khoản).
+  - Số tự đổi theo ngày chứng từ và theo Chi / Thu. Muốn dùng số khác thì bấm vào ô rồi gõ (số cũ được chọn sẵn nên gõ là thay); từ đó số không tự đổi nữa.
+  - **Số mới** quay lại số tự đánh. Khi ghi, phần mềm lấy lại số mới nhất, phòng trường hợp số vừa bị một phiếu khác dùng.
+  - Nhiều dòng dùng chung một số phiếu sẽ được gộp khi in.
+- **Phiếu nhiều dòng**: phần trên của form là thông tin chung của cả phiếu (ngày, số phiếu, nhà cung cấp / đối tượng, người nhận, ghi chú); bên dưới là bảng **Các dòng của phiếu**, mỗi dòng có **Nội dung · Dự án · Mã vật tư · Số tiền** riêng. Ví dụ chi cho ông A 100 triệu nhưng muốn tính cho 5 công trình: chọn ông A, bấm **Thêm dòng** (hoặc Enter ở ô cuối của dòng cuối) cho đủ 5 dòng, mỗi dòng chọn một dự án và nhập 20tr. Ô Dự án hiện luôn **số NCC còn nợ tại dự án đó** để chia cho đúng; dưới bảng là tổng phiếu. Nội dung dòng để trống thì lấy theo dòng đầu. Mỗi dòng là một dòng sổ cùng số phiếu nên **Công nợ NCC theo công trình** giảm đúng từng dự án (phiếu không gắn dự án thì công trình vẫn còn nợ). Ghi sổ ghi **cả phiếu trong một lần**: một dòng sai thì không ghi dòng nào và báo rõ “Dòng N”. Bấm × cuối dòng để bỏ dòng.
+- **Sửa phiếu nhiều dòng**: mở một dòng của phiếu từ Sổ quỹ, bấm liên kết **Sửa cả phiếu (N dòng)** để sửa, thêm, bỏ dòng cùng lúc (dòng bỏ khỏi phiếu vào Thùng rác).
 - **Mã dự án / Mã NCC**: gõ mã **hoặc gõ tên** rồi chọn trong danh sách gợi ý. Nếu chưa có, bấm “thêm mới” ngay trong form.
-- **Mã vật tư** (không bắt buộc, chỉ khi Chi tiền): chọn vật tư mà phiếu chi này trả tiền — gõ mã **hoặc tên**, dưới ô hiện tên và đơn vị tính. Mã được lưu trong dòng sổ, hiện ở Sổ quỹ (dòng “Vật tư: …”), ở danh sách dòng của Phiếu thu / chi, trên **phiếu in 2 liên** (dòng “Vật tư:”), trong file Excel sổ thu chi (cột **Mã Vật Tư**, nhập lại được) và tìm kiếm được. Vật tư chưa có thì thêm ở Danh mục › Vật tư trước. Đổi mã vật tư thì dòng sổ đi theo; vật tư đã có dòng sổ không xóa được (dùng Gộp mã).
+- **Mã vật tư** (không bắt buộc, chỉ khi Chi tiền, mỗi dòng một mã): chọn vật tư mà phiếu chi này trả tiền — gõ mã **hoặc tên**, dưới ô hiện tên và đơn vị tính. Mã được lưu trong dòng sổ, hiện ở Sổ quỹ (dòng “Vật tư: …”), ở danh sách dòng của Phiếu thu / chi, trên **phiếu in 2 liên** (dòng “Vật tư:”), trong file Excel sổ thu chi (cột **Mã Vật Tư**, nhập lại được) và tìm kiếm được. Vật tư chưa có thì thêm ở Danh mục › Vật tư trước. Đổi mã vật tư thì dòng sổ đi theo; vật tư đã có dòng sổ không xóa được (dùng Gộp mã).
 - Khi chọn nhà cung cấp có chi phí công trình, dưới ô hiện luôn **công nợ còn lại** (theo dự án đang chọn) và nút **Điền số này**.
 - **Số tiền** gõ được: `1.250.000`, `1250000`, `50tr`, `1,5tr`, `300k`, hoặc phép tính `58000+11000` (giống cách ghi công thức trong Excel cũ). Cách ghi dính như `2tr5` hoặc `1tr250k` bị từ chối (phần mềm không đoán ý) — hãy viết `2,5tr` hoặc `1tr+250k`. Bên dưới hiện luôn số tiền bằng chữ để đối chiếu.
-- Bấm **Ghi sổ** (hoặc **Ctrl + Enter**) để ghi vào sổ; **Esc** để đóng. Nút **Ghi sổ và ghi tiếp** giữ lại ngày, số phiếu, dự án, NCC để ghi dòng kế tiếp của cùng phiếu.
+- Bấm **Ghi sổ** (hoặc **Ctrl + Enter**) để ghi vào sổ; **Esc** để đóng. Nút **Ghi sổ và ghi tiếp** ghi phiếu rồi mở ngay một phiếu mới **trống hoàn toàn** (ngày hôm nay, số phiếu kế tiếp, loại Chi tiền, chưa có NCC, công trình, dòng) — phần mềm không nhớ gì của phiếu vừa ghi để tránh ghi nhầm. Muốn một phiếu có nhiều khoản thì bấm **Thêm dòng** trong cùng phiếu.
 - Nếu còn thiếu hoặc sai (chưa có nội dung, số tiền không hợp lệ, mã chưa có trong danh mục...), lời nhắc **hiện ngay dưới ô bị sai** và con trỏ nhảy vào ô đó; sửa xong lời nhắc tự mất.
 - Dòng vừa ghi hoặc vừa sửa được **tô vàng** trong sổ vài giây để dễ kiểm tra lại.
 - Bấm đúp vào một dòng trong sổ để sửa.
@@ -123,6 +173,23 @@ báo và giữ bộ lọc cũ. Xóa trắng ô rồi Enter (hoặc bấm dấu �
 Tên Giám đốc, Thủ quỹ… in dưới chữ ký được đặt trong **Cài đặt & dữ liệu**. Phiếu thu/chi chỉ có chỗ ký Giám đốc, người nộp/nhận tiền và Thủ quỹ (không có Kế toán trưởng).
 
 ---
+
+## 4a. Đánh số chứng từ
+
+Menu **Hệ thống › Đánh số chứng từ**. Bảng gồm 5 loại: Phiếu thu (PT), Phiếu chi (PC), Ủy nhiệm chi (UNC), Mua vật tư, dịch vụ (MH, là số phiếu nhập chi phí) và Biên bản đối chiếu (ĐC-).
+
+- Số chứng từ = **Tiền tố** + số thứ tự đệm 0 cho đủ **Độ dài** + **Hậu tố**. Ví dụ PC + 045 + /09 = `PC045/09`.
+- Hậu tố dùng các mẫu sau, lấy theo ngày chứng từ:
+  - `MM` tháng, `YYYY` / `YY` năm, `DD` ngày;
+  - `NCC` là mã nhà cung cấp.
+- Hậu tố có `MM` thì mỗi tháng số chạy lại từ 1. Chỉ có năm thì mỗi năm chạy lại. Không có mẫu ngày thì chạy liên tục.
+- **Số tiếp theo** = số lớn nhất đã dùng trong kỳ + 1. Xóa phiếu cuối thì số đó được dùng lại. Muốn bắt đầu từ số lớn hơn (ví dụ tiếp nối sổ giấy), bấm biểu tượng bút ở dòng đó, sửa ô **Số tiếp theo**. Số này chỉ áp dụng cho kỳ hiện tại và không được nhỏ hơn số đã dùng.
+- Biên bản đối chiếu không có số thứ tự. Mặc định số là `ĐC-<tháng>/<năm cuối kỳ đối chiếu>-<mã NCC>`, ví dụ `ĐC-09/2026-XT`.
+- Quy tắc:
+  - Phiếu thu phải bắt đầu bằng **PT**, và các loại khác thì không, vì phần mềm nhận phiếu thu nhờ chữ PT.
+  - Mỗi loại một tiền tố riêng.
+  - Hậu tố của loại có số thứ tự phải bắt đầu bằng dấu `/` hoặc `-`, để không dính vào số.
+- Chỉ tài khoản Chủ đổi được (khi bật đăng nhập). Đổi cách đánh số không sửa số của các phiếu đã ghi.
 
 ## 5. Xuất Excel
 
@@ -211,9 +278,9 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
 
 ## 10. Phiếu nhập chi phí
 
-- **Đầu phiếu**: Ngày, Công trình, Nhà / khu (để trống hoặc chọn nhà dùng chung), Nhà cung cấp, Số phiếu / chuyến,
-  **Hạng mục** mặc định cho cả phiếu. Gõ **mã hoặc tên** rồi chọn trong gợi ý. Chọn công trình xong, phần mềm tự
-  điền nhà “dùng chung” của công trình đó. Dưới ô Nhà cung cấp hiện luôn **công nợ còn lại** của NCC tại công trình.
+- **Đầu phiếu**: Ngày, Nhà cung cấp, Số phiếu. Công trình, Nhà / khu ghi ở từng dòng; hạng mục lấy theo vật tư.
+  Phiếu mới (và phiếu nhân bản) tự có **số phiếu mua vật tư, dịch vụ** theo trang Đánh số chứng từ, mặc định `MH0210/10`. Muốn ghi số phiếu giao hàng / số chuyến thì bấm vào ô rồi gõ đè; **Số mới** quay lại số tự đánh.
+  Ô **Ngày** mặc định là **hôm nay**. Chọn ngày khác thì giữ trong lúc đang nhập phiếu đó; rời trang rồi quay lại (hoặc mở lại phần mềm) thì ngày trở về hôm nay, các dòng đang nhập dở vẫn còn.
 - **Các dòng hàng**: Mã VT → tự hiện **Tên vật tư, ĐVT**; gõ Số lượng, Đơn giá → **Thành tiền tự tính**, tổng phiếu
   và số tiền bằng chữ hiện ở cuối bảng.
   - Gõ mã hoặc **gõ đúng tên vật tư** đều được. Danh sách gợi ý đưa vật tư của hạng mục đang chọn lên đầu.
@@ -229,7 +296,8 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
   - **Biết số lượng và tổng tiền**: gõ Số lượng và Thành tiền, Đơn giá tự tính (= Thành tiền ÷ Số lượng). Chia không chẵn
     đồng thì ô Đơn giá để trống (chữ “tự tính”), khi lưu phần mềm tính đơn giá tới 2 số lẻ sao cho Số lượng × Đơn giá đúng
     bằng Thành tiền.
-  - **Hạng mục riêng**: ghi nếu dòng đó khác hạng mục đầu phiếu. **Loại CP** để “Tự động” (theo loại mặc định của vật tư;
+  - **Nhóm › Hạng mục**: không chọn tay nữa. Mỗi dòng phải có **mã vật tư**; cột Nhóm › Hạng mục tự hiện nhóm chi phí và hạng mục đã gắn cho vật tư ở Danh mục › Vật tư, không sửa được ở phiếu (nhờ vậy một vật tư không bao giờ nằm ở hai hạng mục / hai nhóm). Nhân công, phí, hóa đơn bán lẻ… cũng tạo thành vật tư (ví dụ “Nhân công thợ nề”, ĐVT công) gắn hạng mục tương ứng; vật tư chưa có thì bấm **Thêm** ngay ở dòng, ô Hạng mục trong hộp thêm vật tư là bắt buộc. Dòng cũ không có vật tư vẫn giữ hạng mục đã lưu khi sửa lại phiếu.
+  - **Loại CP** (Vật tư / Nhân công / Dịch vụ-Phí…) không chọn ở phiếu nhập: tự xác định theo vật tư (loại mặc định của vật tư, nếu không có thì theo hạng mục).
     hạng mục tên “Nhân công…” → Nhân công; có mã VT → Vật tư; không có mã VT → Dịch vụ-Phí) hoặc chọn tay.
   - Mã chưa có trong danh mục: ô báo đỏ kèm nút **Thêm** để thêm nhanh ngay trong phiếu.
 - **Phím tắt**: **Enter** sang ô kế tiếp (Mã VT → Diễn giải → Số lượng → Đơn giá → dòng sau; Đơn giá để trống thì
@@ -237,6 +305,7 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
   **Ctrl + Delete** xóa dòng, **Ctrl + Enter** lưu phiếu. Gõ vào dòng cuối là tự thêm dòng mới.
 - **Ghi vào sổ chi phí**: giống macro `GhiPhieuNhap` — các dòng được ghi vào Sổ chi phí, phần hàng và số phiếu được xóa trắng,
   đầu phiếu giữ lại để nhập chuyến tiếp theo. Phiếu đang nhập dở được giữ lại nếu lỡ chuyển sang màn hình khác.
+- **Một phiếu, nhiều công trình**: một nhà cung cấp thường giao hàng cho nhiều công trình trong cùng một chuyến. Bảng dòng có cột **Công trình**: để trống thì dòng thuộc công trình ở đầu phiếu (**Công trình mặc định**); ghi mã hoặc tên công trình thì dòng đó tính cho công trình ấy. Nếu mọi dòng đều ghi công trình riêng thì đầu phiếu được để trống công trình. Mỗi dòng vẫn là một dòng chi phí nên **Công nợ NCC theo công trình**, Sổ chi phí và báo cáo tách đúng từng công trình. Enter ở ô Thành tiền đưa con trỏ xuống ô Công trình của dòng sau (khi phiếu có dòng nhiều công trình). Nhà / khu của đầu phiếu chỉ áp cho công trình đầu phiếu; dòng thuộc công trình khác không gán nhà / khu. Mở lại phiếu thì công trình có nhiều dòng nhất lên đầu phiếu, các dòng còn lại hiện công trình riêng; danh sách phiếu đã nhập ghi “+N công trình”; phiếu in thêm cột Công trình.
 - **Phiếu đã nhập** (cuối trang): tìm, **sửa**, **nhân bản**, **xóa** cả phiếu.
 - Phần mềm **không cho lưu** khi: thiếu ngày / công trình / NCC / hạng mục, mã không có trong danh mục,
   số lượng ≤ 0, đơn giá âm, không có cả (Số lượng và Đơn giá) lẫn Thành tiền, có Đơn giá và Thành tiền mà thiếu Số lượng,
@@ -268,8 +337,37 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
   (khoản chi có mã dự án nhưng không ghi NCC). Dư Có và Dư Nợ cộng theo từng NCC: NCC này ứng trước không bù cho NCC khác
   còn nợ. Bấm một công trình để chọn công trình đó ở thanh trên và xem công nợ từng NCC của công trình. Nếu có khoản trả cho NCC công trình mà chưa ghi mã
   dự án, phần mềm nhắc ngay dưới bảng.
+- **Công nợ theo công trình** (menu **Công nợ → Công nợ theo công trình**, hoặc đường dẫn ở bảng *Theo công trình* của màn Công nợ NCC theo kỳ):
+  xem **công trình nào còn nợ nhà cung cấp nào, bao nhiêu**.
+  - **Theo công trình**: mỗi công trình một nhóm, dòng nhóm ghi số NCC, số NCC còn nợ và tổng còn phải trả của công trình; bung ra là từng NCC
+    với Đầu kỳ, Phát sinh (sổ chi phí của công trình), Thanh toán (phiếu chi / thu và khoản trả ngoài quỹ có ghi công trình đó), **Dư Nợ (đã ứng trước)**,
+    **Dư Có (còn phải trả)**, Tình trạng. Công trình nợ nhiều nhất đứng đầu. Bấm dòng công trình (hoặc Enter) để thu gọn / bung; **Bung hết**, **Thu gọn**.
+  - **Bảng chéo NCC × công trình**: mỗi hàng một NCC, mỗi cột một công trình, ô = số dư cuối kỳ (số đậm = còn phải trả, số trong ngoặc = đã ứng trước),
+    cột Tổng và hàng Tổng. Bấm một ô để mở Sổ chi tiết của NCC tại công trình đó.
+  - Lọc: chọn kỳ, **Còn nợ** (mặc định) / **Ứng dư** / **Còn nợ hoặc ứng dư** / **Tất cả có số liệu**, ô tìm công trình hoặc NCC (gõ tên công trình thì hiện cả
+    công trình đó; gõ tên NCC thì chỉ hiện NCC đó ở các công trình). Công trình chọn ở thanh trên thì chỉ hiện công trình đó. Bộ lọc được nhớ.
+  - Khoản trả hoặc số dư đầu kỳ **không ghi công trình** nằm ở nhóm cuối **Chưa gán công trình**, nên cộng mọi nhóm của một NCC luôn bằng số ở màn
+    Công nợ NCC theo kỳ. Muốn chia lại cho đúng công trình thì sửa Mã công trình của khoản đó trong Sổ quỹ / Số dư đầu kỳ.
+  - **Cùng bố cục với màn Công nợ NCC theo kỳ**: dòng phương trình và các cột bảng giống hệt (Số dư đầu kỳ Dư Nợ | Dư Có · Phát sinh · Thanh toán ·
+    Số dư cuối kỳ Dư Nợ | Dư Có), nên đặt hai màn cạnh nhau là so được từng ô.
+  - **Khung “Đối chiếu với màn Công nợ NCC theo kỳ”** (ngay dưới dòng phương trình, khi xem tất cả công trình; bấm để mở, nhớ theo máy) trả lời
+    “số nào đúng”: **cả hai đều đúng**. Bảng nhỏ đặt Còn phải trả (Dư Có), Đã ứng trước (Dư Nợ), Thuần (Có − Nợ) của hai màn cạnh nhau kèm cột Chênh;
+    bên dưới là danh sách NCC gây chênh: NCC vừa **còn nợ ở công trình này** vừa **đã ứng trước ở công trình khác** — màn theo NCC trừ hai khoản cho nhau,
+    màn theo công trình giữ riêng (tiền ứng ở công trình kia không tự trả cho công trình này), nên Dư Có và Dư Nợ ở màn theo công trình cùng lớn hơn đúng
+    phần bù trừ, còn **Thuần luôn bằng nhau**. Trả tiền / đối chiếu với NCC dùng số màn theo NCC; theo dõi từng công trình dùng số màn này.
+    Nếu khoản ứng trước thật ra thuộc công trình đang còn nợ (vd ghi tạm vào công trình “chưa xác định”), sửa Mã công trình của phiếu chi / số dư đầu kỳ đó
+    thì chênh lệch mất. Biểu tượng sổ ở từng NCC mở Sổ chi tiết NCC (có bảng số dư theo từng công trình). Khung có một **ví dụ tính tay** cho NCC chênh
+    nhiều nhất, vd Hiền Mai còn nợ 308.425.000 ở 4 công trình, ứng trước 200.000.000 ở DACANTACH: màn theo NCC ghi 308.425.000 − 200.000.000 = 108.425.000
+    vào Còn phải trả; màn theo công trình ghi 308.425.000 vào Còn phải trả **và** 200.000.000 vào Đã ứng trước → cả hai dòng lớn hơn 200.000.000.
+  - Ngay dưới Còn phải trả / Đã ứng trước (khi xem đủ mọi NCC, không lọc tình trạng / tìm kiếm) có dòng nối sang màn kia: “Màn theo NCC ghi … / …: mỗi số
+    nhỏ hơn … vì … NCC (tên các NCC) còn nợ ở công trình này nhưng ứng trước ở công trình khác”, cuối dòng có liên kết **Xem … NCC này ›** mở khung Đối chiếu.
+    Màn Công nợ NCC theo kỳ có dòng tương tự; liên kết **Xem … NCC này ở màn Công nợ theo công trình ›** chuyển sang màn đó, mở sẵn khung Đối chiếu và
+    đặt lọc về **Tất cả có số liệu** để số khớp đúng dòng nối.
+  - Ở từng dòng: **Trả tiền** mở trang Ghi thu / chi điền sẵn NCC, công trình và số còn nợ; biểu tượng sổ mở **Sổ chi tiết NCC** đã lọc công trình đó.
+  - **In** và **Xuất Excel**: file có sheet `Theo_Cong_Trinh` (nhóm theo công trình, dòng cộng từng công trình, tổng cộng — dùng công thức, sửa số là tự cộng lại)
+    và sheet `Bang_Cheo` (NCC × công trình).
 - **Số dư đầu kỳ nhà cung cấp** — công nợ đã có **trước khi ghi sổ trong phần mềm** (vd còn nợ từ năm trước theo biên bản đối
-  chiếu, hoặc đã ứng trước cho thợ). Nhập ở menu **Nhập liệu → Số dư đầu kỳ NCC** (thấy mọi khoản), nút **Số dư đầu kỳ** ở đầu màn **Công nợ NCC theo kỳ**,
+  chiếu, hoặc đã ứng trước cho thợ). Nhập ở menu **Công nợ → Số dư đầu kỳ NCC** (thấy mọi khoản), nút **Số dư đầu kỳ** ở đầu màn **Công nợ NCC theo kỳ**,
   hoặc nút **Số dư đầu kỳ** ở hàng thao tác của một NCC; sửa ở nút bút chì ngay trên dòng “Số dư đầu kỳ” của **Sổ chi tiết NCC**. Mỗi khoản gồm:
   - **Nhà cung cấp**, **Công trình** (để trống nếu nợ chung nhiều công trình; ghi công trình thì công nợ theo công trình đúng);
   - **Số dư là**: “Mình còn nợ nhà cung cấp” (Dư Có) hoặc “Mình đã ứng trước / trả dư (NCC đang giữ tiền)” (Dư Nợ), và **Số tiền**;
@@ -283,7 +381,10 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
   - **Phát sinh** = chi phí trong Sổ chi phí công trình trong kỳ;
   - **Thanh toán** = Sổ thu chi (chi trừ thu lại của cùng Mã NCC) + khoản trả từ nguồn khác, ngoài quỹ (dòng nhỏ “ngoài quỹ …”);
   - **Số dư cuối kỳ** = Đầu kỳ + Phát sinh − Thanh toán, ở cột Dư Có (còn nợ) hoặc Dư Nợ (ứng dư). Công nợ chỉ có hai trạng thái dương / âm nên **không hiện số âm**.
-  Dòng phương trình trên đầu bảng cộng cả kỳ (đầu kỳ Có / Nợ, phát sinh, thanh toán, cuối kỳ Dư Có và Dư Nợ). Công trình chọn ở thanh trên áp dụng cho cả bảng.
+  Dòng phương trình trên đầu bảng: **Số dư đầu kỳ + Phát sinh − Thanh toán = Số dư cuối kỳ**. Hai số dư ghi **thuần** (Có − Nợ, kèm chữ Có / Nợ) nên phép
+  cộng trừ đúng ngay trên màn hình; dưới mỗi số dư tách **Còn phải trả (Dư Có)** và **Đã ứng trước (Dư Nợ)** kèm số NCC. Công trình chọn ở thanh trên áp dụng cho cả bảng.
+  Dòng Tổng cộng ghi thêm **Thuần (Có − Nợ)**. NCC vừa còn nợ ở công trình này vừa đã ứng trước ở công trình khác có dòng nhỏ dưới số dư
+  “đã trừ ứng trước … ở …” (rê chuột xem từng công trình): màn này bù trừ hai khoản, màn Công nợ theo công trình thì không (xem khung Đối chiếu ở màn đó).
   Đánh dấu **Chỉ NCC có số liệu** để ẩn NCC không có đầu kỳ / phát sinh / thanh toán. Nút **Tất cả / Còn nợ / Ứng dư / Đã tất toán** (kèm số lượng) lọc nhanh theo tình trạng.
   **Lọc theo NCC** (chọn được **nhiều** NCC): ở ô “NCC”, gõ mã hoặc tên — có dấu hay không dấu, hoa hay thường đều được — rồi chọn trong danh sách gợi ý
   dạng “mã – tên” (↑ ↓ để di chuyển, Enter để chọn). Mỗi NCC đã chọn hiện thành một **chip** “Đang lọc: …”; bấm × bỏ riêng NCC đó, **Xóa lọc** bỏ hết.
@@ -291,6 +392,13 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
   Cuối kỳ luôn bằng “Còn lại” tính đến ngày cuối kỳ, và bằng số dư cuối ở **Sổ chi tiết NCC**.
   - **Trả tiền** (ghi phiếu chi trong sổ thu chi, điền sẵn NCC và số còn nợ) và **Nguồn khác** (khoản trả ngoài quỹ) có ngay ở từng dòng còn nợ.
   - **Sổ chi tiết** (Enter trên dòng): xem từng phiếu nhập, từng khoản thanh toán; **Biên bản đối chiếu** in gửi NCC ký xác nhận.
+  - **Sổ chi tiết NCC — số dư theo từng công trình**: ngay dưới dòng phương trình có bảng **Số dư cuối kỳ theo công trình** (khi NCC làm từ 2 công trình trở lên):
+    mỗi công trình một dòng Số dư đầu kỳ · Phát sinh · Thanh toán · **Số dư cuối kỳ** (Có = còn phải trả, Nợ = đã ứng trước) · Tình trạng, dòng cộng bằng đúng
+    số dư cuối kỳ của NCC — không phải tự trừ. Nút **Trả tiền** ở dòng công trình còn nợ mở phiếu chi điền sẵn công trình và số còn nợ của công trình đó.
+    Bấm một công trình để sổ bên dưới chỉ còn chứng từ của công trình đó (bấm lại hoặc **Xem tất cả công trình** để bỏ). **Thu gọn** để ẩn bảng.
+  - **Ẩn công trình đã tất toán** (ô tích trên thanh lọc, mặc định bật, nhớ theo máy): công trình có số dư cuối kỳ bằng 0 (vd đã trả đủ) không còn hiện
+    trong bảng theo công trình và chứng từ của công trình đó cũng được bỏ khỏi sổ; số dư lũy kế chỉ tính các công trình còn lại nên số dư cuối kỳ không đổi.
+    Đầu sổ ghi rõ “Đã ẩn chứng từ của … công trình đã tất toán: …”, bấm **Hiện** để xem lại đầy đủ. In sổ in đúng như đang xem; Biên bản đối chiếu và Xuất Excel luôn đủ mọi chứng từ.
   - Bấm một NCC để xem các phiếu chi phí và các lần trả tiền; nút **Trả tiền / Ghi phiếu chi** mở sẵn form ghi chi
     trong Sổ thu chi với đúng NCC, dự án và số còn nợ.
   - **Trả từ nguồn khác (ngoài quỹ)** — khi NCC đã được trả bằng tiền KHÔNG thuộc quỹ tiền mặt do thủ quỹ quản lý
@@ -310,13 +418,49 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
 
 ---
 
+## 12a. Phân tích (BI): bảng, biểu đồ, tuổi nợ, xuất dữ liệu cho Power BI / Excel
+
+Menu **Báo cáo → Phân tích**. Mọi số được tính cùng cách với Sổ chi phí và Công nợ, nên luôn khớp; bấm vào cột, ô hay thanh để mở sổ chi tiết đã lọc sẵn.
+
+- **Hàng “Báo cáo đã lưu”** (đầu trang): 6 báo cáo có sẵn — *Chi phí theo tháng*, *Tuổi nợ NCC*, *Công nợ theo tháng*, *Chi phí nhóm × công trình*, *Giá vật tư theo NCC*, *Thu chi theo tháng*. **+ Báo cáo mới** để làm lại từ đầu; **Lưu báo cáo** (góc phải) lưu cách chia hiện tại kèm bộ lọc Loại CP / Nhóm / NCC dưới tên bạn đặt (lưu trên máy này, bấm **Xóa** để bỏ).
+- **Thanh chọn**: *Chỉ số* (Chi phí phát sinh, hoặc Đơn giá trung bình = tổng thành tiền ÷ tổng số lượng, bỏ dòng khoán), *Hàng* và *Cột* (công trình, NCC, nhóm, hạng mục, vật tư, loại chi phí, tháng, quý, năm), *Màu theo* (loại chi phí, nhóm, một màu), kỳ, bộ lọc. **Công trình** lọc bằng ô công trình ở thanh trên cùng. Hàng / cột không phải thời gian chỉ giữ các mục lớn nhất, phần còn lại gộp vào **Khác**.
+- **Chi phí theo tháng**: 4 ô số tổng, biểu đồ cột chồng theo tháng (chuyển **Bảng / Cột / Đường**), chi phí theo nhóm, 5 NCC chi nhiều nhất, và bảng hai chiều có ô tô đậm nhạt theo độ lớn (đơn vị Đồng / Nghìn / Triệu). Bấm một cột tháng, một thanh nhóm / NCC, hoặc một ô công trình × tháng để mở **Sổ chi phí** đã lọc đúng phần đó.
+- **Tuổi nợ NCC**: mỗi NCC một thanh chia 0–30 / 31–60 / 61–90 / trên 90 ngày. Tuổi nợ tính từ ngày phát sinh chi phí; tiền đã trả được trừ vào khoản **cũ nhất trước**. Chọn ô **Tính đến** để xem nợ sẽ quá hạn ra sao vào một ngày sau. Tổng còn phải trả bằng Dư Có ở màn Công nợ NCC theo kỳ cùng ngày. Bấm biểu tượng sổ để mở Sổ chi tiết NCC.
+- **Công nợ theo tháng**: phát sinh, thanh toán trong tháng và còn phải trả cuối tháng (đường đen); 4 biểu đồ nhỏ cho 4 NCC còn nợ nhiều nhất, cùng thang để so sánh; tháng cuối khớp màn Công nợ NCC theo kỳ.
+- **Thu chi theo tháng** (báo cáo thứ 6, phân tích sổ quỹ): 4 ô số (tổng thu, tổng chi, chênh lệch, tồn quỹ cuối kỳ), biểu đồ cột thu / chi từng tháng kèm đường tồn quỹ cuối tháng, bảng hai chiều chọn Chỉ số (Chi / Thu / Chênh) × Hàng × Cột (công trình, NCC, loại phiếu, tháng, quý, năm). Bấm một cột hay một ô để mở **Sổ quỹ** đã lọc đúng công trình và tháng đó.
+- **Bộ lọc** (hàng “Lọc” dưới thanh chọn; nút **Xóa lọc**; được nhớ cùng báo cáo đã lưu):
+  - Chi phí: Loại CP, Nhóm, Hạng mục, Vật tư, Nhà / khu, NCC (tích chọn nhiều, có ô tìm), Loại NCC, ô **Tìm** chữ (diễn giải, số phiếu, vật tư…).
+  - Công nợ (Tuổi nợ, Công nợ theo tháng): NCC (nhiều), Loại NCC; riêng Công nợ theo tháng có **Tình trạng** (còn nợ / ứng dư).
+  - Thu chi: Loại phiếu (thu / chi), NCC (nhiều), Loại NCC, ô **Tìm** chữ (nội dung, số phiếu, người nhận).
+  - Mọi báo cáo: **Công trình** chọn ở thanh trên cùng, và **kỳ** chọn ngay hàng trên. Khi bấm sang Sổ chi phí, nếu chọn nhiều NCC thì sổ chỉ lọc công trình và kỳ.
+- **In** và **Xuất Excel** xuất đúng bảng đang xem, kèm các điều kiện lọc.
+- **Xuất dữ liệu cho BI**: tạo một file **KeToan_BI.xlsx** (mỗi bảng một sheet) hoặc **.zip** gồm các file CSV, nằm trong thư mục Downloads. Có 11 bảng phẳng: `ChiPhi`, `ThuChi`, `TraNgoaiQuy`, `SoDuDauKy`, `CongNo_NCC_CongTrinh` (số công nợ từng cặp NCC × công trình do phần mềm tính sẵn, nên khớp màn Công nợ), `DM_CongTrinh`, `DM_NCC`, `DM_VatTu`, `DM_HangMuc`, `DM_Nhom` và `Lich` (bảng ngày). Mở bằng **Power BI Desktop** (miễn phí, Get Data → Excel) hoặc Excel (Insert → PivotTable), nối các bảng bằng mã (`MaCongTrinh`, `MaNCC`…). Lần sau xuất đè cùng file rồi bấm **Refresh**. Người chỉ có quyền xem không xuất được.
+
 ## 13. Danh mục chi phí
+
+Màn hình có hai tab: **Vật tư** và **Nhà / khu**. Nhóm chi phí và hạng mục được quản lý ngay trên cây **Khoản mục chi phí** của tab Vật tư (không còn tab riêng).
 
 - **Nhóm chi phí** (6 nhóm lớn như file mẫu): đổi tên thoải mái, mọi hạng mục và báo cáo tự đổi theo.
   Nên giữ số thứ tự ở đầu tên (`1. `, `2. `...) để báo cáo xếp đúng thứ tự.
 - **Hạng mục**: mã HM, tên, thuộc nhóm. **Đổi tên / chuyển nhóm** thì sổ chi phí và báo cáo tự cập nhật
   (sổ chỉ lưu mã hạng mục, không lưu tên).
-- **Vật tư**: Mã VT, tên, ĐVT chuẩn, hạng mục hay dùng, loại CP mặc định; **số lần đã mua, tổng đã mua** tự tính.
+- **Loại chi phí** của hạng mục (Vật tư / Nhân công / Dịch vụ-Phí): quyết định dòng chi phí được tính vào ô nào trong 3 ô Vật tư · Nhân công · Dịch vụ-Phí ở Tổng hợp chi phí và Tổng quan.
+  - Đặt ở hộp Sửa hạng mục: chọn hạng mục trên cây rồi bấm Sửa. Mọi dòng chi phí của hạng mục đều theo loại này, nên ở Sổ chi phí không đổi loại riêng từng dòng được.
+  - Đổi loại thì các dòng đang có đổi theo, trừ tháng đã khóa sổ.
+  - Để **Tự xác định** thì phần mềm đoán: hạng mục có tên bắt đầu “Nhân công” → Nhân công, dòng có mã vật tư → Vật tư.
+  - Khi cập nhật lên bản này, phần mềm đã tự điền loại cho các hạng mục theo dữ liệu cũ (loại chiếm nhiều tiền nhất). Nên xem lại một lượt, nhất là các hạng mục phí hoặc dịch vụ chưa có dòng nào.
+  - Vật tư không còn ô “Loại CP mặc định”.
+- **Vật tư** (menu Danh mục › Vật tư) chia hai phần:
+  - Bên trái là cây **Khoản mục chi phí**: **Tất cả vật tư**, rồi các nhóm chi phí (1. Chi phí ban đầu, 2. Chi phí phần thô…). Bấm mũi tên ở đầu nhóm để mở / thu gọn các hạng mục của nhóm. Số bên phải mỗi mục là số vật tư trong mục đó. Nếu có vật tư chưa gắn hạng mục, cây có thêm mục **Vật tư chưa có hạng mục** để gắn bổ sung.
+  - Bấm một nhóm hoặc hạng mục: bảng bên phải chỉ hiện vật tư của mục đó, tiêu đề ghi tên mục. Ô tìm kiếm cũng chỉ tìm trong mục đang chọn; muốn tìm toàn bộ thì chọn Tất cả vật tư. Phần mềm nhớ mục đang chọn cho lần mở sau.
+  - Các nút dưới cây:
+    - **+ Hạng mục** (thêm hạng mục, điền sẵn nhóm đang chọn) và **+ Nhóm**.
+    - **Sửa**: sửa nhóm / hạng mục đang chọn.
+    - **Gộp**: gộp hạng mục đang chọn vào hạng mục khác.
+    - **Xóa**: chỉ xóa được nhóm không còn hạng mục, hoặc hạng mục không còn vật tư hay dòng chi phí nào.
+  - Khi chọn một nhóm hoặc hạng mục, góc phải tiêu đề có số dòng và tổng tiền trong sổ chi phí của mục đó.
+  - Khi đang chọn một hạng mục, bấm **Thêm vật tư** thì ô Hạng mục trong hộp thêm đã điền sẵn.
+  - Bảng gồm các cột: Mã vật tư, Tên vật tư, ĐVT, **Khoản mục mặc định** (hạng mục, kèm nhóm), **Giá thường** và **Đang dùng**. Giá thường là đơn giá bình quân các lần mua; rê chuột vào để xem giá thấp nhất, cao nhất và gần nhất. Đang dùng là số dòng trong sổ chi phí; rê chuột vào để xem tổng đã mua. Cuối mỗi dòng có các nút Lịch sử giá, Sửa và Xóa.
 - **Nhà / khu**: thuộc công trình nào; đánh dấu “Dùng chung cả công trình”.
 - Đổi mã ở bất kỳ danh mục nào (kể cả dự án, NCC) thì mọi dòng đang dùng mã cũ được đổi theo.
   Không xóa được mã đang được dùng.
@@ -372,6 +516,34 @@ Với file sổ thu chi, phần mềm đọc thử, cho xem trước số dòng,
 - Cần Node.js ≥ 24.16.0 (dòng 24) hoặc ≥ 26.1.0: bản cũ hơn có lỗi cắt chữ tại ký tự NUL khi ghi vào SQLite.
 - Nhật ký thay đổi ở `data/nhat-ky.jsonl` (mỗi dòng một thao tác, chỉ ghi thêm), chứng từ ở `data/attachments/`.
 
+### Dành cho người bán / người bàn giao phần mềm
+
+Các lệnh chạy trong thư mục mã nguồn, trên máy có Node.js 26 cài từ nodejs.org.
+
+1. **Khóa ký key (làm một lần):** `node scripts/tao-key.js --khoi-tao`. Lệnh này tạo khóa bí mật ở `%USERPROFILE%\.ketoan-ban-quyen\khoa-bi-mat.pem` và ghi khóa công khai vào `lib/banQuyenKhoa.js`.
+   - **Sao lưu file khóa bí mật** ra USB hoặc két. Mất file này thì không cấp được key cho các bản đã bán.
+   - Không đưa file khóa bí mật vào git và không gửi cho khách.
+2. **Cấp key:** `node scripts/tao-key.js --ten "Tên khách" [--may XXXX-XXXX-XXXX-XXXX] [--han 2027-12-31]`.
+   - `--may` là mã máy khách gửi (đọc trên màn hình kích hoạt). Bỏ `--may` thì key dùng được trên máy nào cũng được.
+   - Bỏ `--han` thì key dùng vĩnh viễn.
+   - Mỗi key cấp ra được ghi vào `so-key-da-cap.csv`, nằm cạnh khóa bí mật.
+   - Kiểm một key: `node scripts/tao-key.js --kiem <key>`.
+3. **Dữ liệu sạch:** `node scripts/tao-du-lieu-sach.js --nguon data --dich <thư mục mới> [--giu cai-dat,nha,ct,ncc]`.
+   - Lệnh này luôn giữ vật tư, hạng mục, nhóm chi phí. Với `--giu`, mặc định chỉ giữ thêm cài đặt; bộ đếm số chứng từ được đặt lại.
+   - Lệnh bỏ toàn bộ giao dịch: sổ thu chi, chi phí, số dư đầu kỳ, trả ngoài quỹ, kiểm quỹ, khóa sổ, thùng rác, đính kèm, nhật ký, sao lưu, tài khoản.
+   - Thư mục nguồn chỉ được đọc, không bị sửa.
+4. **Đóng gói:** `npm run build:exe -- --du-lieu data` → `dist\KeToanCongTrinh\`. Thư mục này có Node.js đi kèm, `app\`, và `DuLieu\` là dữ liệu sạch. Nén zip rồi gửi khách.
+   - Có thể thêm `--giu ...` như ở bước 3.
+   - `--kieu sea` tạo **một file** `KeToanCongTrinh.exe`. Lưu ý:
+     - File exe kiểu này **chưa có chữ ký số**, nên Windows 11 bật *Smart App Control* sẽ chặn (máy phát triển hiện bị chặn).
+     - Chỉ dùng kiểu này khi đã có chứng chỉ ký mã và đã ký file bằng `signtool`.
+     - Bản mặc định (portable) dùng `node.exe` chính thức, có sẵn chữ ký số, nên không bị chặn.
+5. **Giới hạn bảo vệ:** phần mềm chạy offline trên máy khách, nên người rành kỹ thuật vẫn có thể:
+   - sửa mã trong `app\` (hoặc trong bản exe đã bung ra) để bỏ bước kiểm key;
+   - lùi đồng hồ máy để kéo dài hạn dùng.
+
+   Key ký số chỉ chặn được việc chép phần mềm hoặc tự tạo key. Nó không chống được người cố tình bẻ khóa.
+
 ---
 
 ## 16. Kiểm soát sổ sách — số liệu luôn đúng, mọi thay đổi đều truy vết được
@@ -417,14 +589,53 @@ Kiểm soát → **Khóa sổ**: bảng từng tháng (số dòng, thu, chi, chi
 ### 16.6 Cần xử lý (kiểm tra bất thường)
 Phần mềm tự rà soát và đếm số việc (con số vàng trên menu “Kiểm soát” và ô đầu mục “Cần chú ý” ở Tổng quan):
 - **Nghi trùng**: hai dòng chi phí cùng ngày, NCC, vật tư, thành tiền; hai dòng sổ cùng ngày, NCC (hoặc nội dung), số tiền.
-- **Đơn giá lệch nhiều so với giá thường mua** cùng vật tư, cùng NCC (mặc định lệch quá 30%, chỉnh được). Mã chung “XX-…” không so.
+- **Đơn giá lệch nhiều so với giá thường mua** cùng vật tư: so với trung vị các lần mua của chính NCC đó, NCC chưa bán lần nào thì so với mọi NCC (mặc định lệch quá 30%, chỉnh được chung, hoặc riêng từng vật tư ở ô “Ngưỡng lệch giá riêng”). Mã chung “XX-…” và dòng theo khoản không so.
+- **Số lượng bất thường**: gấp quá 10 lần (chỉnh được) trung vị số lượng các lần mua trước — hay gặp khi gõ đảo số lượng với đơn giá (1.000 m³ × 7.500 đ thay vì 10 m³ × 750.000 đ).
 - **Ngày bất thường**: ở tương lai, trước năm 2000, hoặc khác xa các dòng nhập liền trước / liền sau (hay gặp khi gõ nhầm năm).
 - **Vật tư chưa xác định** (mã XX-CHUAXACDINH) hoặc vật tư đang dùng mà chưa gán hạng mục.
 - **Thiếu hạng mục** hoặc mã NCC / dự án / công trình chưa có trong danh mục.
 - **Phiếu nháp để lâu** chưa ghi sổ; **số tiền âm hoặc bằng 0**; **kiểm quỹ có chênh lệch**.
+- **Công nợ NCC**:
+  - Trả NCC nhưng chưa ghi công trình.
+  - Trả NCC cho một công trình mà NCC đó không có chi phí, số dư đầu kỳ hay khoản trả ngoài quỹ ở công trình ấy.
+  - Đã trả nhiều hơn chi phí.
+  - **Còn nợ quá N ngày** (mặc định 90): tiền đã trả được trừ vào khoản nợ cũ nhất trước. Phần mềm chỉ báo phần nợ thật sự quá hạn và ghi ngày của khoản nợ đó. Số dư đầu kỳ chưa trả cũng được tính.
+  - Bấm Mở để sửa sẽ mở Sổ chi tiết NCC cho mọi công trình, kỳ Toàn bộ.
+- **Sổ thu chi**:
+  - Số phiếu sai loại (PT cho khoản chi, PC cho khoản thu).
+  - Khoản chi chưa có số phiếu.
+  - Khoản chi lớn chưa ghi NCC / công trình: ngưỡng chỉnh được, đặt 0 để báo mọi khoản.
+  - **Tồn quỹ cuối ngày âm**: trong ngày ghi khoản chi trước khoản thu thì không bị báo.
+- **Sổ chi phí**: dòng nằm khác hạng mục của vật tư, dòng chưa có công trình, Thành tiền ≠ SL × ĐG.
+  Khi đổi hoặc gán hạng mục cho một vật tư, mọi dòng chi phí của vật tư đó tự chuyển sang hạng mục mới, trừ các dòng thuộc tháng đã khóa sổ.
 
 Mỗi cảnh báo có nút **Mở để sửa** (mở đúng dòng / phiếu), **Xem trong sổ** (với nghi trùng) và **Bỏ qua** (khi đúng thật, có thể ghi chú;
 có lưu nhật ký, không nhắc lại; muốn xem lại tick “Hiện cả cảnh báo đã bỏ qua” rồi **Theo dõi lại**).
+
+Dòng đã bấm **Vẫn lưu** ở pop-up cảnh báo khi nhập (mục 16.9) không bị báo lại cùng loại cảnh báo đó. Muốn rà lại các dòng này (đối chiếu cuối tháng), tick **Dòng đã xác nhận lệch**: mỗi dòng ghi “Đã xác nhận khi nhập”, lý do và thời điểm.
+
+### 16.9 Cảnh báo khi nhập (Phiếu nhập chi phí, Ghi thu / chi)
+Khi bấm lưu, phần mềm kiểm tra phiếu bằng đúng các phép của Cần xử lý, nên sai sót bị chặn ngay lúc nhập thay vì cuối tháng mới thấy.
+
+**Không cho lưu** (báo đỏ ở ô có lỗi):
+- Thiếu ngày, công trình, nhà cung cấp hoặc mã vật tư; mã chưa xác định (XX-CHUAXACDINH, …_CHUAXACDINH).
+- Thành tiền bằng 0 (kể cả hàng tặng ĐG 0: ghi vào diễn giải của dòng hàng chính); số lượng hoặc đơn giá âm.
+
+**Hỏi lại, vẫn cho lưu** — mọi cảnh báo của cả phiếu gom vào MỘT pop-up, có số cụ thể:
+1. Đơn giá lệch quá ngưỡng so với giá thường mua (mặc định 30%, riêng từng vật tư được).
+2. Số lượng gấp quá 10 lần bình thường. VD: “ĐÁ 1*2: đơn giá 7.500 đ, giá thường 700.000 đ (thấp hơn 99%). Số lượng 1.000 m³, thường 2 đến 4 m³”.
+3. Nghi trùng: đã có dòng cùng NCC, cùng ngày, cùng vật tư, cùng thành tiền (hoặc hai dòng giống hệt trong cùng phiếu).
+4. Phiếu chi trả NCC cho công trình mà NCC đó không có chi phí.
+5. Trả vượt số NCC còn nợ ở công trình đó.
+6. Phiếu chi chưa có số: phần mềm tự cấp số kế tiếp khi lưu (chỉ báo, không cần xác nhận).
+
+Trong pop-up: ô **Lý do** (không bắt buộc), nút **Sửa lại** (đóng, đưa con trỏ về ô có vấn đề) và **Vẫn lưu** (ghi vào từng dòng: loại cảnh báo, lý do, thời điểm). Sửa lại dòng đó cho đúng thì dấu xác nhận tự mất.
+
+Ở **Ghi thu / chi**, chọn NCC xong sẽ hiện bảng **Công nợ theo công trình** (còn phải trả / ứng dư); phiếu chi mới tự gợi ý công trình NCC còn nợ nhiều nhất (đổi được), bấm một dòng của bảng để chọn công trình đó.
+
+**Nhập Excel** không hỏi từng dòng: nhập xong hiện danh sách cảnh báo của các dòng mới vào (tải được file CSV). Dòng mục “Chặn khi nhập tay” vẫn được nhập để không mất dữ liệu, nhưng cần sửa lại.
+
+Các ngưỡng (lệch giá %, số lượng gấp mấy lần) chỉnh ở đầu tab Kiểm soát › Cần xử lý (ô “Giá lệch quá (%)”, “Số lượng gấp quá (lần)”, nút Lưu ngưỡng); ngưỡng giá riêng của vật tư ở Danh mục › Vật tư.
 
 ### 16.7 Kiểm quỹ (đối chiếu tồn quỹ)
 Kiểm soát → **Kiểm quỹ**: chọn ngày, đếm tiền trong két, nhập **Số tiền thực tế** (hoặc mở “Bảng kê số tờ theo mệnh giá” để phần mềm
@@ -442,6 +653,11 @@ Mở một dòng sổ thu chi (sửa), một dòng chi phí, hoặc một phiế
 - **Phiếu nhập chi phí mới** và **Ghi thu / chi** (dòng mới): có thể chọn ảnh / tài liệu ngay khi đang lập (khung **Chứng từ đính kèm** dưới bảng dòng hàng,
   bỏ bớt bằng nút ×). File được tải lên và gắn vào phiếu / dòng ngay khi bấm **Ghi phiếu** / **Ghi sổ** (hoặc **Lưu nháp**). Chưa lưu phiếu mà tải lại
   trang thì phải chọn lại file.
+- **Dán ảnh, không cần lưu ra file.** Chụp màn hình (phím Print Screen, Windows + Shift + S, Zalo…) hoặc chuột phải vào ảnh → **Sao chép hình ảnh**, rồi trên trang đang mở phiếu bấm **Ctrl + V**.
+  - Ảnh vào khung Chứng từ đính kèm, tên tự đặt theo giờ dán (vd `anh-dan-20261007-091530.png`). Có ảnh nhỏ xem trước.
+  - Phiếu chưa lưu: ảnh chờ và tải lên khi Ghi phiếu / Ghi sổ. Phiếu đã lưu: tải lên ngay.
+  - Đang gõ trong một ô mà bộ nhớ tạm có chữ (vd sao chép ô Excel) thì Ctrl + V vẫn dán chữ như bình thường.
+  - Cũng có thể **kéo thả** file từ thư mục vào khung (khung hiện viền nét đứt khi kéo vào).
 - Dòng có chứng từ hiện **kẹp giấy kèm số lượng** trong sổ; bấm vào để xem nhanh.
 - Chứng từ nằm trong `data/attachments/`, có trong **bản sao lưu đầy đủ (.zip)**; xóa dòng thì chứng từ vào thùng rác cùng dòng đó.
 
@@ -539,9 +755,10 @@ Dùng khi **cùng một thứ** đang có **nhiều mã** (vd NCC `NCC_ThienHai`
 tổng chi phí, tổng thu, tổng chi, tồn quỹ, công nợ luôn giữ nguyên, chỉ dồn về một mã.
 
 ### 19.1 Gộp mã
-1. Mở danh mục: **Nhà cung cấp**, **Dự án**, hoặc **Danh mục chi phí** (tab Hạng mục / Vật tư / Nhà và khu). Tích ô đầu dòng các mã cần
+1. Mở danh mục: **Nhà cung cấp**, **Dự án**, hoặc **Danh mục chi phí** (tab Vật tư / Nhà và khu). Tích ô đầu dòng các mã cần
    gộp — **mã tích đầu tiên là mã giữ lại (mã đích)** — rồi bấm **Gộp mã**. Hoặc vào màn **Gộp mã** (menu bên trái, nhóm Kiểm soát)
    → bấm loại mã ở “Gộp mã mới”, gõ chọn mã nguồn (bị gộp, chọn được nhiều) và mã đích.
+   Hạng mục: chọn hạng mục trên cây Khoản mục chi phí (tab Vật tư) rồi bấm **Gộp**, gõ chọn hạng mục đích.
 2. Bấm **Xem trước**: phần mềm cho biết mỗi mã nguồn có bao nhiêu dòng sổ thu chi / dòng chi phí / vật tư / nhà / khoản trả ngoài quỹ
    (kể cả dòng trong Thùng rác) và số tiền liên quan; bảng **Thông tin giữ lại** cho chọn giữ tên, loại, địa chỉ… của mã nào (mặc định giữ
    của mã đích; mã đích để trống thì lấy của mã nguồn).
@@ -689,3 +906,13 @@ người đăng nhập — ô “Người đang dùng máy này” ở Cài đ�
 - **Tắt đăng nhập**: Cài đặt → Đăng nhập và phân quyền → **Tắt đăng nhập** (nhập lại mật khẩu của bạn). Phần mềm quay về như chưa bật;
   các tài khoản vẫn được giữ, **Bật lại đăng nhập** chỉ cần đăng nhập bằng một tài khoản Chủ cũ.
 - Mở phần mềm ở máy khác qua mạng LAN: KHÔNG hỗ trợ (phần mềm chỉ nghe trên chính máy này).
+
+## 21. Trợ lý AI (Claude) tra cứu số liệu (tùy chọn)
+
+Hỏi bằng tiếng Việt trong ứng dụng **Claude Desktop**, ví dụ *"Còn nợ Hòa Phát bao nhiêu?"*, *"Tháng 9 công trình K85 chi bao nhiêu?"*.
+Claude sẽ tự lấy số từ phần mềm. Trợ lý **chỉ xem**, không ghi hay sửa gì.
+
+- Mỗi câu trả lời kèm link **Xem trên phần mềm**: bấm vào là mở đúng màn hình đã lọc sẵn. Phần mềm phải đang chạy.
+- Cài: bấm đúp **`CaiTroLyAI.bat`**, rồi thoát hẳn và mở lại Claude Desktop.
+- Gỡ: chạy `CaiTroLyAI.bat go`.
+- Hướng dẫn đầy đủ, cài bằng tay, an toàn và quyền riêng tư, xử lý sự cố: xem file **`HUONG_DAN_TRO_LY_AI.md`**.

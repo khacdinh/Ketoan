@@ -194,9 +194,11 @@ test('D3.1 trường hợp biên của phiếu: số thập phân, số rất l�
     await okTT({ soLuong: '2,5', donGia: '1.000' }, 2500, 2.5);
     await okTT({ soLuong: '0,125', donGia: 8000 }, 1000, 0.125);
     await okTT({ soLuong: 0.0001, donGia: 10000 }, 1, 0.0001);
-    await okTT({ soLuong: 0.0001, donGia: 4000 }, 0, 0.0001); // 0,4 đồng → 0
+    // thành tiền làm tròn về 0 đồng, hàng tặng (đơn giá 0): chặn cứng — Thành tiền phải lớn hơn 0 (cảnh báo khi nhập, mức A)
+    const tt0 = async (l) => { const r = await post([l]); assert.equal(r.status, 400, JSON.stringify(l)); assert.match(r.json.error, /Thành tiền phải lớn hơn 0/); };
+    await tt0({ soLuong: 0.0001, donGia: 4000 }); // 0,4 đồng → 0
     await okTT({ soLuong: 0.0001, donGia: 5000 }, 1, 0.0001); // 0,5 đồng → 1 (làm tròn nửa lên)
-    await okTT({ soLuong: 3, donGia: 0 }, 0); // hàng tặng
+    await tt0({ soLuong: 3, donGia: 0 }); // hàng tặng
     await okTT({ soLuong: 1, donGia: 12.345 }, 12); // đơn giá tối đa 2 số lẻ
     await okTT({ soLuong: 1e12, donGia: 1 }, 1e12); // SL tối đa
     await okTT({ soLuong: 1, donGia: 1e15 }, 1e15); // thành tiền tối đa

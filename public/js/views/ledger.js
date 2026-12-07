@@ -1,11 +1,12 @@
 /* Sổ thu chi & tồn quỹ hàng ngày. */
-import { $, esc, money, fdate, icon, highlight, download, periodControls, bindPeriodControls, syncPeriodControls, refreshPeriod, freshRoot, debounce, setDateValue, equationHtml, api, toast, showError, confirmDialog, setPageActions, densityToggle, bindDensity } from '../ui.js';
+import { $, esc, money, fdate, icon, confirmCopy, highlight, download, periodControls, bindPeriodControls, syncPeriodControls, refreshPeriod, freshRoot, debounce, setDateValue, equationHtml, api, toast, showError, confirmDialog, setPageActions, densityToggle, bindDensity } from '../ui.js';
 import { S, saveFilter, draftLedgerRows, vouchers } from '../state.js';
 import { comboHtml, bindCombo, filterBox } from '../combo.js';
 import { openEntryForm, deleteEntry } from '../forms.js';
 import { printView, printVoucher } from '../print.js';
 import { clipHtml, openAttachList } from '../attach.js';
 import { moKyKhoa } from '../khoa.js';
+import { datCongTrinh, veChonCongTrinh } from '../ctpick.js';
 
 const KT = window.KT;
 const PAGE = 500; // số dòng vẽ mỗi lần (bảng lớn vẽ chậm); bấm "Hiện thêm" để xem tiếp, in thì hiện hết
@@ -16,6 +17,14 @@ const sel = new Set(); // các dòng đang chọn (ô tích) để ghi sổ / x�
 // về lại số dòng mặc định khi chuyển màn hình (vẽ lại sau khi sửa dữ liệu thì giữ nguyên số dòng đang hiện)
 window.addEventListener('hashchange', () => { shown = PAGE; sel.clear(); });
 
+// Nhân bản dòng sổ: hỏi trước; đồng ý thì mở biểu mẫu Ghi thu / chi đã điền sẵn dữ liệu (chưa lưu)
+async function nhanBanDong(en) {
+  const sup = S.db.suppliers.find((x) => KT.keyOf(x.ma) === KT.keyOf(en.maNCC));
+  const ok = await confirmCopy('dòng sổ thu chi', '<b>' + fdate(en.ngay) + '</b>' + (en.soPhieu ? ' · ' + esc(en.soPhieu) : '') + (en.maNCC ? ' · ' + esc(sup ? sup.ten : en.maNCC) : '') +
+    '<br>' + esc(en.noiDung || '') + '<br>' + (en.chi ? 'Chi <b>' + money(en.chi) + ' đ</b>' : '') + (en.chi && en.thu ? ' · ' : '') + (en.thu ? 'Thu <b>' + money(en.thu) + ' đ</b>' : ''));
+  if (ok) openEntryForm(en, { duplicate: true });
+}
+
 function exportQuery(f) {
   const p = { from: f.from, to: f.to, duAn: f.duAn, ncc: f.ncc, loai: f.loai, q: f.q };
   return Object.keys(p).filter((k) => p[k]).map((k) => k + '=' + encodeURIComponent(p[k])).join('&');
@@ -25,7 +34,6 @@ export function renderLedger(root) {
   root = freshRoot(root);
   const f = refreshPeriod(S.filters.so);
   // ô gõ tìm thay cho danh sách chọn (xem combo.js)
-  const cbDa = { id: 'so-duan', list: S.db.projects, value: f.duAn, none: '(Chưa gán dự án)', noun: 'dự án', placeholder: 'Tất cả', label: 'Lọc theo dự án' };
   const cbNcc = { id: 'so-ncc', list: S.db.suppliers.map((x) => ({ ma: x.ma, ten: x.ten, sub: x.loai })), value: f.ncc, none: '(Chưa gán NCC)', noun: 'nhà cung cấp',
     placeholder: 'Tất cả', label: 'Lọc theo nhà cung cấp' };
 
@@ -38,7 +46,7 @@ export function renderLedger(root) {
     '<div class="print-only" id="print-head"></div>' +
     '<div class="no-print flex flex-wrap items-center gap-2.5">' +
     periodControls(f, 'so') +
-    filterBox('Dự án', cbDa) + filterBox('NCC', cbNcc) +
+    filterBox('NCC', cbNcc) + // công trình: chọn ở thanh trên (ô lọc công trình duy nhất)
     '<div class="seg" role="radiogroup" aria-label="Loại">' +
     [['', 'Thu và chi'], ['thu', 'Thu'], ['chi', 'Chi']].map(([v, l]) => '<label class="seg-item"><input type="radio" name="so-loai" value="' + v + '"' + ((f.loai || '') === v ? ' checked' : '') + '><span>' + l + '</span></label>').join('') +
     '</div></div>' +
@@ -55,7 +63,7 @@ export function renderLedger(root) {
     '<div id="so-cards" class="flex flex-col gap-2.5 md:hidden"></div>' +
     '<section class="sheet overflow-hidden max-md:hidden">' +
     '<div class="table-scroll scroll-x max-h-[calc(100vh-360px)] min-h-[260px] overflow-auto" id="so-wrap"><table class="ledger">' +
-    '<thead><tr><th class="no-print w-8"><input type="checkbox" id="so-all" aria-label="Chọn tất cả các dòng đang hiện"></th><th class="num">STT</th><th>Ngày</th><th>Số phiếu</th><th>Dự án</th><th>NCC, đối tượng</th><th>Nội dung, ghi chú</th>' +
+    '<thead><tr><th class="no-print w-8"><input type="checkbox" id="so-all" aria-label="Chọn tất cả các dòng đang hiện"></th><th class="num">STT</th><th>Ngày</th><th>Số phiếu</th><th>Công trình</th><th>NCC, đối tượng</th><th>Nội dung, ghi chú</th>' +
     '<th class="num money">Thu</th><th class="num money">Chi</th><th class="num money">Tồn quỹ</th><th class="no-print"><span class="sr-only">Thao tác</span></th></tr></thead>' +
     '<tbody id="so-body"></tbody><tfoot id="so-foot"></tfoot></table></div>' +
     '</section>';
@@ -66,7 +74,6 @@ export function renderLedger(root) {
     syncPeriodControls(root, f, 'so');
   };
   bindPeriodControls(root, f, 'so', () => { saveFilter('so'); syncInputs(); draw(); });
-  bindCombo($('#so-duan', root), cbDa, (v) => { f.duAn = v; saveFilter('so'); draw(); });
   bindCombo($('#so-ncc', root), cbNcc, (v) => { f.ncc = v; saveFilter('so'); draw(); });
   root.querySelectorAll('input[name=so-loai]').forEach((r) => r.addEventListener('change', () => { f.loai = r.value; saveFilter('so'); draw(); }));
   root.querySelectorAll('input[name=so-tt]').forEach((r) => r.addEventListener('change', () => { f.trangThai = r.value; saveFilter('so'); draw(); }));
@@ -81,6 +88,8 @@ export function renderLedger(root) {
     if (act === 'toggle-card') { const c = a.closest('.crow'); const x = c.querySelector('.cr-actions'); x.hidden = !x.hidden; a.setAttribute('aria-expanded', String(!x.hidden)); return; }
     if (act === 'clear') {
       Object.assign(f, { period: 'tat-ca', from: '', to: '', rel: false, duAn: '', ncc: '', loai: '', q: '', trangThai: '' });
+      datCongTrinh('', true);
+      veChonCongTrinh(); // nhãn công trình ở thanh trên đổi ngay (bảng vẽ lại tại chỗ, không đổi route)
       saveFilter('so');
       renderLedger(root);
     } else if (act === 'export') download('/api/export/ledger?' + exportQuery(f));
@@ -88,7 +97,7 @@ export function renderLedger(root) {
     else if (act === 'more') { shown += PAGE; draw(true); }
     else if (act === 'all') { shown = Infinity; draw(true); }
     else if (act === 'edit' && entry) openEntryForm(entry);
-    else if (act === 'dup' && entry) openEntryForm(entry, { duplicate: true });
+    else if (act === 'dup' && entry) nhanBanDong(entry);
     else if (act === 'del' && entry) deleteEntry(entry);
     else if (act === 'clip' && entry) openAttachList('entries', entry.id, 'Chứng từ của dòng sổ');
     else if (act === 'locked' && entry) moKyKhoa(entry.ngay, 'sửa');
@@ -132,7 +141,7 @@ export function renderLedger(root) {
     if (!en) return;
     const ctrl = e.ctrlKey || e.metaKey;
     if (e.key === 'Enter' && !ctrl) { e.preventDefault(); if (KT.isLockedDate(S.all, en.ngay)) moKyKhoa(en.ngay, 'sửa'); else openEntryForm(en); }
-    else if (ctrl && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); openEntryForm(en, { duplicate: true }); }
+    else if (ctrl && (e.key === 'd' || e.key === 'D')) { e.preventDefault(); nhanBanDong(en); }
     else if (e.key === 'Delete') { e.preventDefault(); if (KT.isLockedDate(S.all, en.ngay)) moKyKhoa(en.ngay, 'xóa'); else deleteEntry(en); }
     else if (ctrl && (e.key === 'p' || e.key === 'P') && en.soPhieu) { e.preventDefault(); const v = vouchers().find((x) => x.key === KT.voucherKey(en.soPhieu)); if (v) printVoucher(v, S.db.settings); }
   });
@@ -265,10 +274,10 @@ function rowHtml(r, q) {
     '</td></tr>';
 }
 
-// Dự án: hiện mã (ngắn, kế toán quen dùng); tên đầy đủ khi rê chuột
+// Công trình: hiện mã (ngắn, kế toán quen dùng); tên đầy đủ khi rê chuột
 function projectCell(r, q) {
   if (!r.maDuAn) return '';
-  if (!r.duAnHopLe) return '<span class="code bad" title="Mã chưa có trong danh mục dự án">' + highlight(r.maDuAn, q) + '</span>';
+  if (!r.duAnHopLe) return '<span class="code bad" title="Mã chưa có trong danh mục công trình">' + highlight(r.maDuAn, q) + '</span>';
   return '<span class="code" title="' + esc(r.tenDuAn) + '">' + highlight(r.maDuAn, q) + '</span>';
 }
 

@@ -100,15 +100,26 @@ test('UI3 form nhập: F3, ngày (29/9, 290926, 29.9.26, ↑↓), tiền, số t
     await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
     const amounts = [['1.250.000', 1250000], ['50tr', 50000000], ['1,5tr', 1500000], ['300k', 300000], ['58000+11000', 69000]];
     for (let i = 0; i < amounts.length; i++) {
+      if (i > 0) { // "Ghi sổ và ghi tiếp" mở phiếu mới trống: không giữ ngày, số phiếu, công trình, NCC của phiếu trước
+        assert.equal(await dateVal.inputValue(), KT.todayISO(), 'phiếu tiếp theo: ngày về hôm nay');
+        assert.notEqual(await page.inputValue('#entry-form input[name=soPhieu]'), 'PC900/09', 'phiếu tiếp theo: không giữ số phiếu gõ tay');
+        assert.equal(await page.inputValue('#entry-form input[name=maDuAn]'), '', 'phiếu tiếp theo: công trình trống');
+        assert.equal(await page.inputValue('#entry-form input[name=maNCC]'), '', 'phiếu tiếp theo: NCC trống');
+        await setDate('14/09/2026');
+        await page.fill('#entry-form input[name=soPhieu]', 'PC900/09');
+        await page.fill('#entry-form input[name=maDuAn]', 'DANDC10');
+        await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
+      }
       await page.fill('#entry-form textarea[name=noiDung]', 'UI test ' + i);
       await chi.fill(amounts[i][0]);
       await page.click('[data-act=save-next]');
-      await page.waitForFunction(() => document.querySelector('#entry-form input[name=chi]') && document.querySelector('#entry-form input[name=chi]').value === '', null, { timeout: 5000 });
-      assert.equal(await dateVal.inputValue(), '2026-09-14', 'giữ ngày sau khi lưu tiếp');
-      assert.equal(await page.inputValue('#entry-form input[name=soPhieu]'), 'PC900/09', 'giữ số phiếu');
-      assert.equal(await page.inputValue('#entry-form input[name=maDuAn]'), 'DANDC10', 'giữ dự án');
-      assert.equal(await page.inputValue('#entry-form input[name=maNCC]'), 'NCC_DIENTHUY', 'giữ NCC');
+      await page.waitForFunction(() => document.querySelector('#entry-form input[name=chi]') && document.querySelector('#entry-form input[name=chi]').value === '' &&
+        document.querySelector('#entry-form input[name=maNCC]').value === '', null, { timeout: 5000 });
     }
+    await setDate('14/09/2026');
+    await page.fill('#entry-form input[name=soPhieu]', 'PC900/09');
+    await page.fill('#entry-form input[name=maDuAn]', 'DANDC10');
+    await page.fill('#entry-form input[name=maNCC]', 'NCC_DIENTHUY');
     await page.fill('#entry-form textarea[name=noiDung]', 'UI test ctrl-enter');
     await chi.fill('2tr');
     await page.keyboard.press('Control+Enter');
@@ -139,6 +150,14 @@ test('UI4 sổ thu chi: tìm kiếm, nhân bản, sửa, xóa có xác nhận; t
     assert.equal(await page.locator('#so-body tr[data-id]').count(), n0);
     const firstId = await page.locator('#so-body tr[data-id]').first().getAttribute('data-id');
     await page.locator('#so-body tr[data-id="' + firstId + '"] [data-act=dup]').click();
+    // nhân bản: hỏi trước (Hủy thì không mở gì), đồng ý mới mở biểu mẫu đã điền sẵn
+    await page.waitForSelector('.modal [data-act=yes]');
+    assert.match(await page.$eval('.modal', (e) => e.innerText), /Chưa lưu gì/);
+    await page.click('.modal [data-act=no]');
+    await page.waitForFunction(() => !document.querySelector('.modal'));
+    assert.equal(await page.locator('#entry-form').count(), 0, 'Hủy thì không mở biểu mẫu');
+    await page.locator('#so-body tr[data-id="' + firstId + '"] [data-act=dup]').click();
+    await page.click('.modal [data-act=yes]');
     await page.waitForSelector('#entry-form');
     await page.waitForTimeout(120); // openModal tự chuyển tiêu điểm sau 30 ms
     await page.click('[data-act=save]');
@@ -377,7 +396,9 @@ test('UI8 danh mục dự án / nhà cung cấp: thêm, sửa (đổi mã lan sa
     const tt = dbx.entries.filter((e) => e.maNCC).reduce((t, e) => t + (e.chi || 0) - (e.thu || 0), 0);
     const ps = dbx.costs.filter((c) => c.maNCC).reduce((t, c) => t + c.thanhTien, 0);
     assert.ok(txt.includes(KT.fmtMoney(tt)), 'tổng thanh toán NCC ' + tt);
-    assert.ok(txt.includes(KT.fmtMoney(ps - tt)), 'tổng cuối kỳ NCC ' + (ps - tt));
+    // số dư cuối kỳ thuần ghi kèm chữ Có / Nợ, không dùng số âm
+    const ck = ps - tt;
+    assert.equal(await page.textContent('#cn-thuan'), ck ? KT.fmtMoney(Math.abs(ck)) + (ck > 0 ? 'Có' : 'Nợ') : '0', 'tổng cuối kỳ NCC ' + ck);
     assert.deepEqual(errors.filter((e) => !/status of 400/.test(e)), []);
   } finally { await browser.close(); await srv.stop(); }
 });

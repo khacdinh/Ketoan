@@ -8,7 +8,7 @@ const path = require('path');
 const JSZip = require('jszip');
 const ExcelJS = require('exceljs');
 const { startServer, readStored, tmpDir } = require('./helpers');
-const { SKIP, openPage, settle } = require('./ui-helpers');
+const { SKIP, openPage, settle, dienBatBuoc } = require('./ui-helpers');
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const up = (srv, owner, id, buf, name) => srv.call('POST', '/api/attachments?owner=' + owner + '&id=' + id, buf, { 'X-Ten-File': encodeURIComponent(name) });
@@ -31,7 +31,9 @@ async function seed(srv) {
   await srv.ok('POST', '/api/projects', { ma: 'CT1', ten: 'Công trình 1' });
   await srv.ok('POST', '/api/suppliers', { ma: 'MINH', ten: 'Cửa hàng điện nước Minh' });
   const db = await srv.db();
-  return db.costItems.find((i) => i.ten === 'Vật tư VLXD');
+  const hm = db.costItems.find((i) => i.ten === 'Vật tư VLXD');
+  await srv.ok('POST', '/api/materials', { ma: 'DN', ten: 'Vật tư điện nước', dvt: 'lô', maHM: hm.ma }); // phiếu nhập: hạng mục theo vật tư
+  return hm;
 }
 
 test('TL1 Word / Excel: nhận .docx .xlsx .doc .xls theo nội dung; từ chối file có macro, file giả đuôi; luôn tải về (Content-Disposition: attachment, nosniff)', async () => {
@@ -85,7 +87,9 @@ test('TL2 phiếu nhập MỚI: chọn ảnh + Excel trước khi lưu (bỏ b�
     const { browser, page, errors } = await openPage(srv, '#/cp-nhap');
     try {
       await page.waitForSelector('[data-att-pending-input]', { state: 'attached' });
-      for (const [n, v] of [['maCT', 'CT1'], ['maNCC', 'MINH'], ['hm', 'Vật tư VLXD']]) { const el = page.locator('#view [name=' + n + ']').first(); await el.fill(v); await el.press('Tab'); }
+      await page.locator('[data-row="0"][data-col=ct]').fill('CT1'); await page.locator('[data-row="0"][data-col=ct]').dispatchEvent('change');
+      for (const [n, v] of [['maNCC', 'MINH']]) { const el = page.locator('#view [name=' + n + ']').first(); await el.fill(v); await el.press('Tab'); }
+      await page.locator('[data-row="0"][data-col=maVT]').fill('DN'); await page.locator('[data-row="0"][data-col=maVT]').dispatchEvent('change');
       await page.locator('[data-row="0"][data-col=dienGiai]').click();
       await page.locator('[data-row="0"][data-col=dienGiai]').fill('HĐ điện nước Minh 17/8');
       await page.locator('[data-row="0"][data-col=thanhTien]').click();
@@ -121,19 +125,22 @@ test('TL3 Ghi thu / chi (dòng mới): chọn ảnh trước khi ghi → Ghi s�
   const dir = tmpDir('tl3');
   const f1 = path.join(dir, 'hoa don 1.png'); fs.writeFileSync(f1, PNG);
   const f2 = path.join(dir, 'bang ke.xlsx'); fs.writeFileSync(f2, await xlsx());
+  await srv.ok('POST', '/api/projects', { ma: 'CT1', ten: 'Công trình 1' });
+  await srv.ok('POST', '/api/suppliers', { ma: 'NCC1', ten: 'NCC 1' });
   try {
     const { browser, page, errors } = await openPage(srv, '#/so-thu-chi');
     try {
       await page.keyboard.press('F3');
-      await page.waitForSelector('.modal [data-att-pending-input]', { state: 'attached' });
-      await page.click('.modal [name=noiDung]');
-      await page.fill('.modal [name=noiDung]', 'Mua vật tư lẻ');
-      await page.fill('.modal [name=chi]', '250000');
-      await page.setInputFiles('.modal [data-att-pending-input]', [f1, f2]);
-      await page.waitForFunction(() => document.querySelectorAll('.modal [data-att-pending] .att-item').length === 2);
-      await page.click('.modal [data-act=save-next]');
+      await page.waitForSelector('#entry-page [data-att-pending-input]', { state: 'attached' });
+      await page.click('#entry-page [name=noiDung]');
+      await page.fill('#entry-page [name=noiDung]', 'Mua vật tư lẻ');
+      await page.fill('#entry-page [name=chi]', '250000');
+      await dienBatBuoc(page, 'NCC1', 'CT1');
+      await page.setInputFiles('#entry-page [data-att-pending-input]', [f1, f2]);
+      await page.waitForFunction(() => document.querySelectorAll('#entry-page [data-att-pending] .att-item').length === 2);
+      await page.click('#entry-page [data-act=save-next]');
       await page.waitForFunction(() => /Đã đính kèm 2 \/ 2 file/.test(document.querySelector('#toast-root').textContent), null, { timeout: 10000 });
-      await page.waitForFunction(() => document.querySelectorAll('.modal [data-att-pending] .att-item').length === 0);
+      await page.waitForFunction(() => document.querySelectorAll('#entry-page [data-att-pending] .att-item').length === 0);
       const st = readStored(srv.dataDir);
       const e = st.entries.find((x) => x.noiDung === 'Mua vật tư lẻ');
       assert.ok(e);

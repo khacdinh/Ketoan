@@ -111,8 +111,9 @@ test('C4 sổ thu chi: thêm/sửa/xóa/xóa nhiều; tồn quỹ lũy kế kh�
     }
     const db = await srv.db();
     assert.equal(db.entries.length, model.size);
-    // bản tính độc lập: sắp xếp theo (ngày, seq) rồi cộng dồn
-    const sorted = db.entries.slice().sort((a, b) => (a.ngay < b.ngay ? -1 : a.ngay > b.ngay ? 1 : a.seq - b.seq));
+    // bản tính độc lập: sắp xếp theo (ngày, dòng thu trước dòng chi, seq) rồi cộng dồn
+    const laChi = (e) => (e.thu > 0 ? 0 : e.chi > 0 ? 1 : 0);
+    const sorted = db.entries.slice().sort((a, b) => (a.ngay < b.ngay ? -1 : a.ngay > b.ngay ? 1 : laChi(a) - laChi(b) || a.seq - b.seq));
     let ton = 0;
     const led = KT.buildLedger(db);
     assert.equal(led.length, sorted.length);
@@ -218,8 +219,10 @@ test('C7 phiếu thu/chi: gộp theo số phiếu, PT/PC, số tiền bằng ch�
     await add({ soPhieu: 'PT001/09', noiDung: 'Nhận tạm ứng', thu: '10tr' });
     await add({ noiDung: 'Không số phiếu', chi: 1 });
     const db = await srv.db();
+    // phiếu chi chưa có số: phần mềm tự cấp số kế tiếp khi lưu (cảnh báo khi nhập, mục 6)
+    assert.equal(db.entries.find((e) => e.noiDung === 'Không số phiếu').soPhieu, 'PC003/09');
     const vs = KT.buildVouchers(db);
-    assert.equal(vs.length, 3);
+    assert.equal(vs.length, 4);
     const pc1 = vs.find((v) => v.key === 'PC001/09');
     assert.equal(pc1.loai, 'chi'); assert.equal(pc1.soDong, 2); assert.equal(pc1.soTien, 2000000);
     assert.equal(pc1.bangChu, 'Hai triệu đồng');
@@ -229,7 +232,7 @@ test('C7 phiếu thu/chi: gộp theo số phiếu, PT/PC, số tiền bằng ch�
     assert.equal(pt1.loai, 'thu'); assert.equal(pt1.soTien, 10000000); assert.equal(pt1.bangChu, 'Mười triệu đồng');
     assert.equal(vs.find((v) => v.key === 'PC002/09').nguoiNhan, 'Anh Ba');
     // số phiếu kế tiếp
-    assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-09-20')).soPhieu, 'PC003/09');
+    assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-09-20')).soPhieu, 'PC004/09');
     assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=thu&ngay=2026-09-20')).soPhieu, 'PT002/09');
     assert.equal((await srv.ok('GET', '/api/vouchers/next?loai=chi&ngay=2026-10-02')).soPhieu, 'PC001/10');
     assert.equal(KT.nextVoucherNo(db, 'chi', '2027-09-01'), 'PC001/09', 'sang năm mới đánh số lại');
@@ -299,4 +302,41 @@ test('C9 danh mục dự án/NCC và cài đặt qua API', async () => {
       assert.equal(d.projects.length, 1);
     } finally { await again.stop(); }
   } finally { await srv.stop(); }
+});
+
+test('C-THU-TRUOC sổ quỹ: trong cùng ngày dòng thu luôn nằm trên dòng chi (phiếu thu nhập sau vẫn lên trên)', () => {
+  const db = { projects: [], suppliers: [], entries: [
+    { id: 1, seq: 1, ngay: '2026-11-09', thu: 100, chi: 0 },
+    { id: 2, seq: 2, ngay: '2026-11-10', thu: 0, chi: 300 },
+    { id: 3, seq: 3, ngay: '2026-11-10', thu: 0, chi: 200 },
+    { id: 4, seq: 4, ngay: '2026-11-10', thu: 1000, chi: 0 },
+    { id: 5, seq: 5, ngay: '2026-11-10', thu: 500, chi: 0 },
+    { id: 6, seq: 6, ngay: '2026-11-11', thu: 0, chi: 50 }
+  ] };
+  const led = KT.buildLedger(db);
+  assert.deepEqual(led.map((r) => r.id), [1, 4, 5, 2, 3, 6]);
+  assert.deepEqual(led.map((r) => r.stt), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual(led.map((r) => r.ton), [100, 1100, 1600, 1300, 1100, 1050]);
+  assert.ok(led.every((r) => r.ton >= 0), 'không có tồn âm giữa ngày');
+});
+
+test('C-SUA-SO ô tiền / số lượng: sửa dở số đã tách nhóm vẫn hiểu đúng; format rồi đọc lại ra đúng số cũ', () => {
+  // ô tiền: thêm/bớt chữ số vào số đã hiện 1.250.000 → nhóm lệch 3 số, mọi dấu đều là dấu nghìn
+  const tien = { '10.000.0000': 100000000, '10.000.00': 1000000, '1.250.00': 125000, '100.0000': 1000000, '100.000.0': 1000000,
+    '10,000,0000': 100000000, '1.000.0000+500': 10000500, '1.250.000': 1250000, '2.500': 2500, '1,5tr': 1500000, '1.5tr': 1500000 };
+  Object.keys(tien).forEach((s) => assert.equal(KT.parseAmount(s), tien[s], JSON.stringify(s)));
+  ['1.5', '100,00', '1.250,5'].forEach((s) => assert.ok(isNaN(KT.parseAmount(s)), JSON.stringify(s) + ' mơ hồ phải báo lỗi'));
+  // ô số lượng: hiển thị 1.000,5 (phẩy = lẻ, chấm = nghìn)
+  const sl = { '1.000,5': 1000.5, '1.0000,5': 10000.5, '1.000': 1000, '1.000.000': 1000000, '10.000.0000': 100000000, '2,5': 2.5, '2.5': 2.5,
+    '1,2345': 1.2345, '0,125': 0.125, '3*2,5': 7.5, '1,000,000': 1000000 };
+  Object.keys(sl).forEach((s) => assert.equal(KT.parseQty(s), sl[s], JSON.stringify(s)));
+  ['10.0000', '1.2345', '1,000.5'].forEach((s) => assert.ok(isNaN(KT.parseQty(s)), JSON.stringify(s) + ' mơ hồ phải báo lỗi'));
+  // vòng hiển thị → đọc lại
+  const rnd = prng(7);
+  for (let i = 0; i < 2000; i++) {
+    const n = Math.floor(rnd() * 1e12);
+    assert.equal(KT.parseAmount(KT.fmtMoney(n)), n, KT.fmtMoney(n));
+    const q = Math.round(rnd() * 1e8) / 10000;
+    assert.equal(KT.parseQty(KT.fmtQty(q)), q, KT.fmtQty(q));
+  }
 });

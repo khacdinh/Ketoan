@@ -19,3 +19,7 @@ import-input/
 import-bao-cao/*.csv
 backups/
 attachments/
+# Đóng gói exe (npm run build:exe) và khóa bí mật bản quyền: không bao giờ đưa vào git
+dist/
+*.pem
+ban-quyen.key
